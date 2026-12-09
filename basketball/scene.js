@@ -2,6 +2,7 @@ import { angleDelta } from '../src/math.js';
 import {aimLimb} from '../src/limb-ik.js';
 import {createArenaCrowd} from './stands.js';
 import * as THREE from 'three';
+import {addMesh as mesh, setCameraMode, easeCamera} from '../src/scene-kit.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {createBasketball, createHoopNet} from './equipment.js';
 import { COURT } from './simulation.js';
@@ -17,14 +18,6 @@ import {BALL_RADIUS,PASS_GATHER,PASS_CATCH,SHOT_GATHER,blend as ease} from './ba
 
 const material = (color, roughness = .8) => new THREE.MeshStandardMaterial({color, roughness, flatShading: true});
 const lineMaterial = new THREE.LineBasicMaterial({color: 0xf9e9c9});
-function mesh(parent, geometry, mat, x = 0, y = 0, z = 0) {
-  const result = new THREE.Mesh(geometry, mat);
-  result.position.set(x, y, z);
-  result.castShadow = true;
-  result.receiveShadow = true;
-  parent.add(result);
-  return result;
-}
 function cuboid(parent, dimensions, color, position) {
   return mesh(parent, new THREE.BoxGeometry(...dimensions), material(color), ...position);
 }
@@ -376,9 +369,7 @@ export class ArenaScene {
     this.sideline=makeSidelines(this.world,THREE,this.squads);
   }
   setCamera(mode) {
-    this.mode=mode;
-    this.controls.enabled=mode==='free';
-    if(mode==='free'){this.controls.target.copy(this.target);this.controls.update();}
+    setCameraMode(this,mode,this.target);
   }
   update(dt, gameDt = dt) {
     for (const model of this.models) {
@@ -552,11 +543,7 @@ export class ArenaScene {
         fov=44;
       }
       const factor=1-Math.exp(-Math.min(dt,.08)*1.55);
-      this.camera.position.lerp(cameraPos,factor);
-      this.target.lerp(target,factor);
-      this.camera.lookAt(this.target);
-      this.camera.fov=THREE.MathUtils.lerp(this.camera.fov,fov,factor);
-      this.camera.updateProjectionMatrix();
+      easeCamera(this.camera,this.target,cameraPos,target,fov,factor);
     }
     this.renderer.render(this.scene,this.camera);
   }

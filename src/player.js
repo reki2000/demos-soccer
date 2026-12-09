@@ -2,6 +2,7 @@ import { clamp, smoothstep } from './math.js';
 import { aimLimb } from './limb-ik.js';
 import {keeperShape,keeperArmScale} from './keeper.js';
 import * as THREE from 'three';
+import { addMesh as mesh } from './scene-kit.js';
 import { getPlayerProfile } from './roster.js';
 import { gaitPose, bodyLean, strideTempo } from './gait.js';
 import { buildImportedHead } from './face.js';
@@ -19,14 +20,6 @@ function joint(parent, x, y, z = 0) {
   return group;
 }
 
-function mesh(parent, geometry, mat, x, y, z = 0) {
-  const result = new THREE.Mesh(geometry, mat);
-  result.position.set(x, y, z);
-  result.castShadow = true;
-  result.receiveShadow = true;
-  parent.add(result);
-  return result;
-}
 
 function segment(parent, top, bottom, length, mat, y = -length / 2) {
   return mesh(parent, new THREE.CylinderGeometry(top, bottom, length, 8), mat, 0, y);
