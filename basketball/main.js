@@ -15,22 +15,6 @@ arenaAudio.speechRate=2.0; // Faster play-by-play than the 1.43 default; the ana
 const describePlay=createBasketballCommentary();
 let eventSeq=0, holdCallUntil=0;
 const ANALYSIS_TYPES=['score','dunk','shot','miss','rebound','steal','foul','feint','freeThrowMade','pass'];
-const captions = {
-  pass: 'パスがつながる。オフェンスが展開する。',
-  shot: 'リングへ放った！ シュートの行方は…',
-  miss: 'シュートは外れた。リバウンド争い！',
-  rebound: 'リバウンドを確保。次の攻撃へ。',
-  steal: 'ボールを奪った！ 素早い切り替え。',
-  violation: '24秒バイオレーション。攻守交代。',
-  quarter: 'クォーター終了。次のピリオドへ。',
-  inbound: 'インバウンド。プレー再開。',
-  fulltime: 'ゲーム終了。両チームのスコアが確定した。',
-  foul: 'ディフェンスのファウル。笛が鳴りました。',
-  freeThrowStart: 'フリースロー。プレーヤーがラインに立ちます。',
-  freeThrowAttempt: 'フリースローのボールが放たれた。',
-  freeThrowMade: 'フリースロー成功！ 1点追加。',
-  freeThrowMissed: 'フリースロー失敗。',
-};
 function displayEvent(type, info) {
   const major = ['score','quarter','fulltime','violation','foul','freeThrowStart','freeThrowMade','freeThrowMissed'].includes(type);
   // Keep a decisive caption readable even when the simulation immediately
@@ -54,7 +38,7 @@ function displayEvent(type, info) {
     : type === 'steal' ? 'STEAL!' : type === 'rebound' ? 'REBOUND' : type === 'shot' ? 'SHOT ATTEMPT'
     : type === 'feint' ? 'CROSSOVER!'
     : type === 'pass' ? 'PASS' : 'PLAY ON';
-  const narration=describePlay(type,info,match,squads)||captions[type]||'';
+  const narration=describePlay(type,info,match,squads);
   let description=narration;
   if (type === 'score') {
     const player = match.players[info.player];
@@ -198,14 +182,11 @@ function refreshAudioButtons() {
   const crowd=arenaAudio.crowdEnabled,voice=arenaAudio.commentaryEnabled;
   $('crowd-toggle').setAttribute('aria-pressed',String(crowd));
   $('voice-toggle').setAttribute('aria-pressed',String(voice));
-  $('crowd-toggle').textContent='観客音 '+(crowd?'ON':'OFF');
-  $('voice-toggle').textContent='実況音声 '+(voice?'ON':'OFF');
-  const title=crowd&&voice?'♪ 音声テスト':'♪ 音声を開始';
-  $('audio-enable-inview').textContent=title;
-  $('voice-toggle').textContent='実況 '+(voice?'ON':'OFF');
   $('crowd-toggle').textContent='効果音 '+(crowd?'ON':'OFF');
+  $('voice-toggle').textContent='実況 '+(voice?'ON':'OFF');
+  $('audio-enable-inview').textContent=crowd&&voice?'♪ 音声テスト':'♪ 音声を開始';
 }
-arenaAudio.onStatus=({channel,message,state})=>{
+arenaAudio.onStatus=({message,state})=>{
   const status=$('audio-status');
   status.textContent=message;
   status.dataset.state=state;

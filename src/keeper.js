@@ -1,4 +1,3 @@
-const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 export const keeperArmScale = p => 1.02+((p.profile?.height??190)-184)*.004;
 export function keeperShape(p) {
   const low=p.keeperLow||0, lean=p.keeperDive||0;
