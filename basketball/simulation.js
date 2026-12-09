@@ -32,6 +32,8 @@ export function playerDisplayName(squad, slot) {
 }
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// Sorts candidates by XZ distance to a point (stable: ties keep array order).
+const byDistance = (players, point) => players.sort((a, b) => dist(a, point) - dist(b, point));
 const FT_SETUP_SECONDS = 2.2;
 const FT_FLIGHT_SECONDS = 1.65;
 
@@ -143,8 +145,7 @@ export class BasketballMatch {
   // collected by the receiving team before its next possession starts.
   startScoredInbound(team) {
     const from={...this.ball};
-    const near=this.players.filter(p=>p.team===team)
-      .sort((a,b)=>dist(a,from)-dist(b,from))[0];
+    const near=this.closestOf(team,from);
     const landing={x:from.x,y:.125,z:from.z};
     const approach=Math.max(.42,Math.min(2.9,dist(near,landing)/3.4));
     this.scoredInbound={team,picker:near.id,phase:'fall',time:0,from,landing,
@@ -260,8 +261,8 @@ export class BasketballMatch {
       end:shotTarget(from,hoop,sample,probability),t:0,duration,stage:'gather'};
     from.action='shoot';from.actionTime=duration;
     startJump(from,isDunk?'dunk':'shot',isDunk?1.08:.50,.72);
-    const defenders=this.players.filter(p=>p.team!==from.team)
-      .filter(p=>dist(p,from)<3.4).sort((a,b)=>dist(a,from)-dist(b,from));
+    const defenders=byDistance(this.players.filter(p=>p.team!==from.team)
+      .filter(p=>dist(p,from)<3.4),from);
     if(defenders.length)startJump(defenders[0],'contest',.36,.62);
     this.owner=null;
     this.ballControl={mode:'shot',from:from.id};
@@ -284,8 +285,7 @@ export class BasketballMatch {
       if(!f.jumpTriggered && f.t>.30) {
         f.jumpTriggered=true;
         for(const team of [0,1]) {
-          const rebounder=this.players.filter(p=>p.team===team)
-            .sort((a,b)=>dist(a,f.end)-dist(b,f.end))[0];
+          const rebounder=this.closestOf(team,f.end);
           startJump(rebounder,'rebound',.37,.65);
         }
       }
@@ -348,15 +348,24 @@ export class BasketballMatch {
         this.ballControl={mode:'rebound'};
       }
     } else {
-      const reboundTeam = this.random() < .7 ? 1 - f.team : f.team;
-      this.rebounds[reboundTeam]++;
-      const near = this.players.filter(p => p.team === reboundTeam).sort((a, b) => dist(a, this.ball) - dist(b, this.ball))[0];
-      const caught={...this.ball};
-      this.startPossession(reboundTeam);
-      this.collectBall(near,caught);
-      this.shotClock=reboundTeam===f.team?14:24;
-      this.emit('rebound', {team: reboundTeam, player: near.id});
+      this.awardRebound(f.team);
     }
+  }
+  // Player of `team` nearest to `point` (stable sort keeps the lower id on ties).
+  closestOf(team, point) {
+    return byDistance(this.players.filter(p => p.team === team), point)[0];
+  }
+  // A missed shot goes to the defence 70% of the time; that team's nearest
+  // player gathers the ball and a new possession starts.
+  awardRebound(shootingTeam, details = {}) {
+    const reboundTeam = this.random() < .7 ? 1 - shootingTeam : shootingTeam;
+    this.rebounds[reboundTeam]++;
+    const rebounder = this.closestOf(reboundTeam, this.ball);
+    const caught={...this.ball};
+    this.startPossession(reboundTeam);
+    this.collectBall(rebounder,caught);
+    this.shotClock=reboundTeam===shootingTeam?14:24;
+    this.emit('rebound', {team: reboundTeam, player: rebounder.id, ...details});
   }
 
   // Simplified FIBA-style bonus: team fouls 1–4 give an inbound;
@@ -468,15 +477,7 @@ export class BasketballMatch {
     if (ft.lastMade) {
       this.prepareInbound(1-ft.team,2);
     } else {
-      const reboundTeam = this.random() < .7 ? 1 - ft.team : ft.team;
-      this.rebounds[reboundTeam]++;
-      const rebounder = this.players.filter(p => p.team === reboundTeam)
-        .sort((a, b) => dist(a, this.ball) - dist(b, this.ball))[0];
-      const caught={...this.ball};
-      this.startPossession(reboundTeam);
-      this.collectBall(rebounder,caught);
-      this.shotClock=reboundTeam===ft.team?14:24;
-      this.emit('rebound', {team: reboundTeam, player: rebounder.id, afterFreeThrow: true});
+      this.awardRebound(ft.team, {afterFreeThrow: true});
     }
   }
   steal(team, playerId = team * 5) {

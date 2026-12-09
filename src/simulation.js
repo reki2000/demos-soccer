@@ -24,6 +24,8 @@ export const formations={
 };
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// Sorts candidates by XZ distance to a point (stable: ties keep array order).
+const byDistance = (players, point) => players.sort((a, b) => distance(a, point) - distance(b, point));
 
 export class Match {
   constructor(onEvent = () => {}, random = Math.random) {
@@ -252,8 +254,7 @@ export class Match {
   startCelebration(team, restartingTeam) {
     const scorer = this.players[this.lastTouchPlayer]?.team === team
       ? this.players[this.lastTouchPlayer] : this.players[team * 11 + 9];
-    const friends = this.players.filter(p => p.team === team && p !== scorer && p.slot !== 0)
-      .sort((a, b) => distance(a, scorer) - distance(b, scorer)).slice(0, 3).map(p => p.id);
+    const friends = byDistance(this.players.filter(p => p.team === team && p !== scorer && p.slot !== 0), scorer).slice(0, 3).map(p => p.id);
     const flight = this.flight;
     const velocity = {
       vx: this.loose?.vx ?? flight?.vx ?? (flight ? (flight.tx-flight.x)/flight.duration : this.direction(team)*6),
@@ -385,8 +386,7 @@ export class Match {
     loose.vz *= drag;
     if (this.checkBoundary()) return;
     if (loose.age < .22 || this.ball.y > .9) return;
-    const winner = this.players.filter(p => distance(p, this.ball) < 1.15)
-      .sort((a, b) => distance(a, this.ball) - distance(b, this.ball))[0];
+    const winner = byDistance(this.players.filter(p => distance(p, this.ball) < 1.15), this.ball)[0];
     if (winner) this.startControl(winner, this.ball.y > .65 ? 'cushion' : 'foot');
   }
 
@@ -420,8 +420,7 @@ export class Match {
   }
 
   beginSetPiece(type, team, spot) {
-    const taker = type === 'goalKick' ? this.players[team * 11] : this.players.filter(p => p.team === team && p.slot !== 0)
-      .sort((a, b) => distance(a, spot) - distance(b, spot))[0];
+    const taker = type === 'goalKick' ? this.players[team * 11] : byDistance(this.players.filter(p => p.team === team && p.slot !== 0), spot)[0];
     taker.x = spot.x;
     taker.z = spot.z;
     taker.vx = taker.vz = 0;
@@ -485,8 +484,7 @@ export class Match {
       this.ball.y = 1.98 + Math.sin(t * Math.PI) * .16;
     }
     if (piece.type === 'throwIn' && piece.elapsed < piece.duration) return;
-    const targets = this.players.filter(q => q.team === p.team && q !== p && q.slot !== 0)
-      .sort((a, b) => distance(a, p) - distance(b, p));
+    const targets = byDistance(this.players.filter(q => q.team === p.team && q !== p && q.slot !== 0), p);
     const target = this.players[piece.target] ?? targets[0];
     const shot = piece.type === 'freeKick' && 52.5 - p.x * this.direction(p.team) < 30 && Math.abs(p.z) < 22;
     this.setPiece = null;
@@ -524,8 +522,7 @@ export class Match {
       return { x: -49 * dir, z: clamp(ball.z * .25, -5, 5), role: 'keeper' };
     }
     if (p === this.owner) {
-      const opponent = this.players.filter(q => q.team !== p.team)
-        .sort((a, b) => distance(a, p) - distance(b, p))[0];
+      const opponent = byDistance(this.players.filter(q => q.team !== p.team), p)[0];
       // Turn into space instead of dribbling straight through a defender.
       const evade = distance(opponent, p) < 6
         ? (p.z >= opponent.z ? 1 : -1) * 4 : 0;
@@ -555,8 +552,7 @@ export class Match {
     let z = f[1] * dir;
     let role = 'hold';
     if (!attacking && p.slot <= 8) {
-      const threat = this.players.filter(q => q.team !== p.team && q.slot !== 0)
-        .sort((a, b) => distance(a, { x, z }) - distance(b, { x, z }))[0];
+      const threat = byDistance(this.players.filter(q => q.team !== p.team && q.slot !== 0), { x, z })[0];
       if (distance(threat, { x, z }) < 18 && threat.x * dir < 22) {
         x = threat.x - dir * (3 + p.personality * 2);
         z = threat.z + (z - threat.z) * .25;
@@ -576,9 +572,8 @@ export class Match {
   }
 
   movePlayers(dt, controlling) {
-    const nearest = [0, 1].map(team => this.players
-      .filter(p => p.team === team && p.slot !== 0 && p !== this.owner)
-      .sort((a, b) => distance(a, this.ball) - distance(b, this.ball)));
+    const nearest = [0, 1].map(team => byDistance(this.players
+      .filter(p => p.team === team && p.slot !== 0 && p !== this.owner), this.ball));
     // Compute velocities from the same snapshot so array order gives no player an advantage.
     const velocities = this.players.map(p => {
       p.decisionIn -= dt;
@@ -756,8 +751,7 @@ export class Match {
         this.ball.z=p.saveZ+(this.ball.z-p.saveZ)*gather;
       }
     }
-    const defender = this.players.filter(q => q.team !== p.team && q.slot !== 0 && q.tackleCooldown <= 0 && distance(q, p) < 1.9)
-      .sort((a, b) => distance(a, p) - distance(b, p))[0];
+    const defender = byDistance(this.players.filter(q => q.team !== p.team && q.slot !== 0 && q.tackleCooldown <= 0 && distance(q, p) < 1.9), p)[0];
     if (p.slot !== 0 && defender && this.cooldown <= 0 && this.random() < dt * 3.5) {
       this.startDuel(defender);
       return;
@@ -788,9 +782,8 @@ export class Match {
 
   tryAerialContact(f, progress) {
     if (progress < .52 || this.ball.y < .85 || this.ball.y > 2.8) return false;
-    const candidates = this.players.filter(p => p.id !== f.passer && p.slot !== 0
-      && (p.team !== f.from || p.id === f.target) && distance(p, this.ball) < 1.7)
-      .sort((a, b) => distance(a, this.ball) - distance(b, this.ball));
+    const candidates = byDistance(this.players.filter(p => p.id !== f.passer && p.slot !== 0
+      && (p.team !== f.from || p.id === f.target) && distance(p, this.ball) < 1.7), this.ball);
     const p = candidates[0];
     if (!p) return false;
     const headHeight = 1.88 + p.jump;
@@ -953,8 +946,7 @@ export class Match {
     }
     if (t < 1) return;
     this.flight = null;
-    const receiver = this.players.filter(p => !(f.shot && p.slot===0) && distance(p, this.ball) < 1.25)
-      .sort((a, b) => distance(a, this.ball) - distance(b, this.ball))[0];
+    const receiver = byDistance(this.players.filter(p => !(f.shot && p.slot===0) && distance(p, this.ball) < 1.25), this.ball)[0];
     if (receiver) {
       if (!f.shot && receiver.team === f.from) this.passes[f.from]++;
       this.startControl(receiver, 'foot', f);
