@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { lcg } from './seeded.js';
+import { disposeObject } from './scene-kit.js';
 
 export const WEATHER = {
   sunny: { label: '晴れ', sky: 0x99c6df, fog: 0xaac8d4, sun: 3.1, ambient: 2.3, exposure: 1.1, far: 650 },
@@ -64,10 +65,7 @@ export class StadiumEnvironment {
   }
 
   setVenue(id) {
-    for(const child of [...this.group.children]){
-      child.traverse(o=>{o.geometry?.dispose();if(o.material){for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose()}});
-      this.group.remove(child);
-    }
+    for(const child of [...this.group.children])disposeObject(child);
     this.clouds=new THREE.Group();this.group.add(this.clouds);this.water=null;
     const ground=mesh(this.group,new THREE.PlaneGeometry(1200,1200),material(id==='rio'?0x7a9762:0x65776c),0,-1,0);ground.rotation.x=-Math.PI/2;
     const random=lcg(231);

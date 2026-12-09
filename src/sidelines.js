@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { strideFrequency } from './gait.js';
 import { createPlayer, posePlayer, disposePlayer } from './player.js';
 import { getPlayerProfile } from './roster.js';
+import { disposeObject } from './scene-kit.js';
 
 const mat = (color, options = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, flatShading: true, ...options });
 function box(parent, w, h, d, material, x, y, z) {
@@ -164,6 +165,6 @@ export function updateSidelines(sidelines, match, dt, playing) {
 
 export function disposeSidelines(sidelines) {
   sidelines.actors.forEach(actor => disposePlayer(actor.model));
-  sidelines.furniture.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+  disposeObject(sidelines.furniture);
   sidelines.group.removeFromParent();
 }

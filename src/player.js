@@ -2,7 +2,7 @@ import { clamp, smoothstep } from './math.js';
 import { aimLimb } from './limb-ik.js';
 import {keeperShape,keeperArmScale} from './keeper.js';
 import * as THREE from 'three';
-import { addMesh as mesh } from './scene-kit.js';
+import { addMesh as mesh, disposeObject } from './scene-kit.js';
 import { getPlayerProfile } from './roster.js';
 import { gaitPose, bodyLean, strideTempo, solveLeg } from './gait.js';
 import { buildImportedHead } from './face.js';
@@ -346,12 +346,4 @@ export function posePlayer(model, p, ball, flight) {
   } else head.rotation.z = 0;
 }
 
-export function disposePlayer(model) {
-  const materials = new Set();
-  model.g.traverse(node => {
-    node.geometry?.dispose();
-    if (node.material) materials.add(node.material);
-  });
-  for (const mat of materials) { mat.map?.dispose(); mat.dispose(); }
-  model.g.removeFromParent();
-}
+export const disposePlayer = model => disposeObject(model.g, true);

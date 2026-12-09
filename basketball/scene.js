@@ -2,7 +2,7 @@ import { angleDelta, damp } from '../src/math.js';
 import {aimLimb} from '../src/limb-ik.js';
 import {createArenaCrowd} from './stands.js';
 import * as THREE from 'three';
-import {addMesh as mesh, setCameraMode, initView, placeHalo, frameCamera} from '../src/scene-kit.js';
+import {addMesh as mesh, setCameraMode, initView, placeHalo, frameCamera, disposeObject} from '../src/scene-kit.js';
 import {createBasketball, createHoopNet} from './equipment.js';
 import { COURT } from './simulation.js';
 import { guardPose } from './guard-pose.js';
@@ -319,11 +319,8 @@ export class ArenaScene {
     }
   }
   makePlayers() {
-    for (const model of this.models) {
-      model.group.traverse(node => {node.geometry?.dispose();if(node.material){node.material.map?.dispose();node.material.dispose();}});
-      model.group.removeFromParent();
-    }
-    this.shadows.forEach(shadow=>{shadow.material.dispose();shadow.removeFromParent();});
+    for (const model of this.models) disposeObject(model.group,true);
+    this.shadows.forEach(shadow=>disposeObject(shadow));
     this.shadows=this.match.players.map(()=>contactShadow(this.scene,this.shadowTexture,.78));
     this.models = this.match.players.map(p => {
       const model = createAthlete(p,this.squads[p.team]);

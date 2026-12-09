@@ -51,6 +51,15 @@ export function placeHalo(view, owner, y) {
   if (owner) view.halo.position.set(owner.x, y, owner.z);
 }
 
+// Frees geometry and materials (with their textures when `maps`) under obj, then detaches it.
+export function disposeObject(obj, maps = false) {
+  obj.traverse(o => {
+    o.geometry?.dispose();
+    for (const m of [o.material ?? []].flat()) { if (maps) m.map?.dispose(); m.dispose(); }
+  });
+  obj.removeFromParent();
+}
+
 // Switches between scripted cameras and the free orbit camera; the orbit
 // starts from where the scripted camera was looking.
 export function setCameraMode(view, mode) {
