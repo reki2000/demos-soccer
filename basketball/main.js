@@ -1,4 +1,4 @@
-import {setupViewControls} from '../src/view-controls.js';
+import {setupViewControls,bindPlayback,bindFullscreen,bindAudioButtons} from '../src/view-controls.js';
 import { BasketballMatch, SQUADS, COURT, playerDisplayName } from './simulation.js';
 import { ArenaScene } from './scene.js';
 import { ArenaAudio } from './audio.js';
@@ -8,7 +8,6 @@ const $ = id => document.getElementById(id);
 let squads = [SQUADS[0], SQUADS[1]];
 let playing = true, speed = 1, scene = null, last = performance.now(), statsElapsed = 0, toastTimer;
 let match;
-setupViewControls();
 const arenaAudio=new ArenaAudio();
 arenaAudio.voicePreference='male'; // Play-by-play and analyst are two different men.
 arenaAudio.speechRate=2.0; // Faster play-by-play than the 1.43 default; the analyst follows at 85% of this.
@@ -139,86 +138,38 @@ function updateSquadLabels() {
 $('home-select').addEventListener('change', () => refreshSquads('home'));
 $('away-select').addEventListener('change', () => refreshSquads('away'));
 $('style-select').addEventListener('change', e => match.settings.style = e.target.value);
-$('play').addEventListener('click', () => {
+bindPlayback(() => {
   if (match.ended) restart();
   else setPlaying(!playing);
-});
-$('reset').addEventListener('click', restart);
-$('new-match').addEventListener('click', restart);
-document.addEventListener('keydown', e => {
-  if (e.code !== 'Space' || ['INPUT','TEXTAREA','SELECT','BUTTON','SUMMARY'].includes(document.activeElement?.tagName)) return;
-  e.preventDefault();
-  if (match.ended) restart(); else setPlaying(!playing);
-});
-document.querySelectorAll('[data-speed]').forEach(button => button.addEventListener('click', () => {
-  speed = Number(button.dataset.speed);
-  arenaAudio.setSpeed(speed);
-  document.querySelectorAll('[data-speed]').forEach(other => other.classList.toggle('active', other === button));
-}));
+}, restart);
 const cameraHints = {
   broadcast: ['BROADCAST CAMERA','コート全体を捉えた中継アングル。'],
   follow: ['BALL FOLLOW','ボールの動きに合わせてカメラが追従。'],
   tactical: ['TACTICAL OVERHEAD','選手配置を上空から確認。'],
   free: ['FREE CAMERA','ドラッグで回転、ホイールでズーム。'],
 };
-document.querySelectorAll('[data-camera]').forEach(button => button.addEventListener('click', () => {
-  const mode = button.dataset.camera;
-  scene?.setCamera(mode);
-  document.querySelectorAll('[data-camera]').forEach(other => other.classList.toggle('active', other === button));
-  $('camera-label').textContent = cameraHints[mode][0];
-  $('camera-help').textContent = cameraHints[mode][1];
-}));
-async function toggleFullscreen() {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await $('viewport').requestFullscreen();
-  } catch {
-    displayEvent('fullscreen', {});
-  }
-}
-$('fullscreen').addEventListener('click',toggleFullscreen);
-$('fullscreen-inview').addEventListener('click',toggleFullscreen);
-function refreshAudioButtons() {
-  const crowd=arenaAudio.crowdEnabled,voice=arenaAudio.commentaryEnabled;
-  $('crowd-toggle').setAttribute('aria-pressed',String(crowd));
-  $('voice-toggle').setAttribute('aria-pressed',String(voice));
-  $('crowd-toggle').textContent='効果音 '+(crowd?'ON':'OFF');
-  $('voice-toggle').textContent='実況 '+(voice?'ON':'OFF');
-  $('audio-enable-inview').textContent=crowd&&voice?'♪ 音声テスト':'♪ 音声を開始';
-}
-arenaAudio.onStatus=({message,state})=>{
-  const status=$('audio-status');
-  status.textContent=message;
-  status.dataset.state=state;
-  refreshAudioButtons();
-};
-async function enableAudio() {
-  // Speech must be called synchronously from the click, not after await.
-  const supported=arenaAudio.setCommentary(true);
-  if(supported)arenaAudio.testSpeech();
-  const crowdReady=await arenaAudio.setCrowd(true);
-  arenaAudio.setPlaying(playing);
-  refreshAudioButtons();
-  if(!crowdReady && supported) {
-    $('audio-status').textContent='実況音声を有効にしました。観客音はブラウザの音声設定を確認してください。';
-  } else if(!supported && crowdReady) {
-    $('audio-status').textContent='観客音を有効にしました。実況には端末の日本語読み上げ機能が必要です。';
-  }
-}
-$('audio-enable-inview').addEventListener('click',enableAudio);
-$('crowd-toggle').addEventListener('click',async()=>{
-  const enabled=!arenaAudio.crowdEnabled;
-  await arenaAudio.setCrowd(enabled);
-  arenaAudio.setPlaying(playing);
-  refreshAudioButtons();
+setupViewControls({
+  camera: mode => {
+    scene?.setCamera(mode);
+    $('camera-label').textContent = cameraHints[mode][0];
+    $('camera-help').textContent = cameraHints[mode][1];
+  },
+  speed: value => {
+    speed = Number(value);
+    arenaAudio.setSpeed(speed);
+  },
 });
-$('voice-toggle').addEventListener('click',()=>{
-  const enabled=!arenaAudio.commentaryEnabled;
-  const supported=arenaAudio.setCommentary(enabled);
-  if(enabled&&supported)arenaAudio.testSpeech();
-  refreshAudioButtons();
+bindFullscreen(() => displayEvent('fullscreen', {}));
+bindAudioButtons(arenaAudio, () => playing, {
+  startLabel: '♪ 音声を開始',
+  onEnabled(supported, crowdReady) {
+    if(!crowdReady && supported) {
+      $('audio-status').textContent='実況音声を有効にしました。観客音はブラウザの音声設定を確認してください。';
+    } else if(!supported && crowdReady) {
+      $('audio-status').textContent='観客音を有効にしました。実況には端末の日本語読み上げ機能が必要です。';
+    }
+  },
 });
-refreshAudioButtons();
 
 
 function formatClock(time) {

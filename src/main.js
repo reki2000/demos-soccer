@@ -1,4 +1,4 @@
-import {setupViewControls} from './view-controls.js';
+import {setupViewControls,bindChoice,bindPlayback,bindFullscreen,bindAudioButtons} from './view-controls.js';
 import {Highlights} from './highlights.js';
 import {Commentary} from './commentary.js';
 import {assignProfiles,playerPosition} from './roster.js';
@@ -7,7 +7,6 @@ import {StadiumScene} from './scene.js';
 import {ArenaAudio} from '../basketball/audio.js';
 const $=id=>document.getElementById(id);
 const teams=[countries[0],countries[1]];let activeTeam=0,playing=true,speed=1,toastTimer;
-setupViewControls();
 const arenaAudio=new ArenaAudio();
 arenaAudio.speechRate=2.14; // 1.5x the previous 1.43 Japanese play-by-play rate.
 arenaAudio.voicePreference='male'; // Prefer installed Japanese male voices.
@@ -57,9 +56,7 @@ function refreshTeams(){assignProfiles(match,teams);for(let i=0;i<2;i++){const s
 function setPlaying(value){playing=value;arenaAudio.setPlaying(value);$('play').textContent=value?'Ⅱ':'▶';$('play').setAttribute('aria-label',value?'一時停止':'再生');$('play').title=value?'一時停止（Space）':'再生（Space）';$('live-label').textContent=highlights.active?(value?'HIGHLIGHTS':'REPLAY PAUSED'):match.ended?'FULL TIME':value?'LIVE MATCH':'PAUSED'}
 function restart(){arenaAudio.stopSpeech();highlights.reset();$('replay-badge').hidden=true;match.reset();displayMatch=match;assignProfiles(match,teams);setPlaying(true);commentary.reset(match,teams);toast('KICK OFF',`${teams[0].name} vs ${teams[1].name}`);updateStats()}
 $('commentary-toggle').addEventListener('click',()=>{commentary.setEnabled(!commentary.enabled);$('commentary-toggle').setAttribute('aria-pressed',String(commentary.enabled));$('commentary-toggle').title=commentary.enabled?'実況字幕をオフ':'実況字幕をオン';$('commentary').hidden=!commentary.enabled;$('viewport').classList.toggle('captions-on',commentary.enabled)});
-$('play').addEventListener('click',()=>{if(match.ended&&!highlights.active)restart();else setPlaying(!playing)});$('reset').addEventListener('click',restart);$('new-match').addEventListener('click',restart);
-document.addEventListener('keydown',e=>{if(e.code==='Space'&&!['INPUT','SELECT','BUTTON','TEXTAREA','SUMMARY'].includes(document.activeElement.tagName)){e.preventDefault();if(match.ended&&!highlights.active)restart();else setPlaying(!playing)}});
-document.querySelectorAll('[data-speed]').forEach(b=>b.addEventListener('click',()=>{speed=Number(b.dataset.speed);arenaAudio.setSpeed(speed);document.querySelectorAll('[data-speed]').forEach(btn=>btn.classList.toggle('active',btn===b))}));
+bindPlayback(()=>{if(match.ended&&!highlights.active)restart();else setPlaying(!playing)},restart);
 const venues={tokyo:['TOKYO NATIONAL','TOKYO, JAPAN','68,000 SEATS · DAYLIGHT','☀'],london:['LONDON PARK','LONDON, ENGLAND','90,000 SEATS · OVERCAST','☁'],rio:['RIO ARENA','RIO DE JANEIRO, BRAZIL','78,000 SEATS · SUNSHINE','☀']};
 $('stadium-select').addEventListener('change',e=>{const id=e.target.value,v=venues[id];scene?.setStadium(id);$('venue-label').textContent=v[0];$('stadium-city').textContent=v[1];$('stadium-info').textContent=v[2];updateWeatherLabel();$('stadium-preview').style.background=id==='london'?'linear-gradient(115deg,#64414b,#29343a)':id==='rio'?'linear-gradient(115deg,#727745,#304b38)':''});
 function updateWeatherLabel(){
@@ -71,44 +68,15 @@ $('weather-select').addEventListener('change',e=>{scene?.setWeather(e.target.val
 
 const descriptions={balanced:'攻守のバランスを保ち、空いたスペースへ展開。',possession:'近い味方へのパスを増やし、ボールを保持。',counter:'奪った瞬間に前進し、素早くゴールを狙う。',press:'複数の選手がボールに寄せ、高い位置で奪う。'};
 function refreshTactics(){$('formation').value=match.settings[activeTeam].formation;$('tactic').value=match.settings[activeTeam].tactic;$('tactic-description').textContent=descriptions[$('tactic').value]}
-document.querySelectorAll('[data-team]').forEach(b=>b.addEventListener('click',()=>{activeTeam=Number(b.dataset.team);document.querySelectorAll('[data-team]').forEach(btn=>btn.classList.toggle('active',btn===b));refreshTactics()}));
+bindChoice('team',team=>{activeTeam=Number(team);refreshTactics()},false);
 $('formation').addEventListener('change',e=>match.settings[activeTeam].formation=e.target.value);$('tactic').addEventListener('change',e=>{match.settings[activeTeam].tactic=e.target.value;refreshTactics()});
 const cameras={broadcast:['BROADCAST CAMERA','ボールを追う、テレビ中継スタイル。'],tactical:['TACTICAL CAMERA','ピッチ全体を俯瞰して、選手の配置を確認。'],follow:['PLAYER FOLLOW','ボールの近くを、低い位置から追従。'],free:['FREE CAMERA','ドラッグで回転・スクロールでズーム。']};
-document.querySelectorAll('[data-camera]').forEach(b=>b.addEventListener('click',()=>{scene?.setCamera(b.dataset.camera);document.querySelectorAll('[data-camera]').forEach(btn=>btn.classList.toggle('active',btn===b));$('camera-label').textContent=cameras[b.dataset.camera][0];$('camera-help').textContent=cameras[b.dataset.camera][1]}));
-async function toggleFullscreen(){try{if(document.fullscreenElement)await document.exitFullscreen();else await $('viewport').requestFullscreen()}catch{toast('FULLSCREEN','このブラウザでは全画面表示を利用できません')}}
-$('fullscreen').addEventListener('click',toggleFullscreen);
-$('fullscreen-inview').addEventListener('click',toggleFullscreen);
-function updateAudioButtons() {
-  const crowd=arenaAudio.crowdEnabled,voice=arenaAudio.commentaryEnabled;
-  $('crowd-toggle').textContent='効果音 '+(crowd?'ON':'OFF');
-  $('voice-toggle').textContent='実況 '+(voice?'ON':'OFF');
-  $('crowd-toggle').setAttribute('aria-pressed',String(crowd));
-  $('voice-toggle').setAttribute('aria-pressed',String(voice));
-  $('audio-enable-inview').textContent=crowd&&voice?'♪ 音声テスト':'♪ 音声開始';
-}
-arenaAudio.onStatus=({message,state})=>{
-  $('audio-status').textContent=message;
-  $('audio-status').dataset.state=state;
-  updateAudioButtons();
-};
-$('audio-enable-inview').addEventListener('click',async()=>{
-  // Speech synthesis must be started within the actual user click.
-  if(arenaAudio.setCommentary(true))arenaAudio.testSpeech();
-  await arenaAudio.setCrowd(true);
-  arenaAudio.setPlaying(playing);
-  updateAudioButtons();
+setupViewControls({
+  camera:mode=>{scene?.setCamera(mode);$('camera-label').textContent=cameras[mode][0];$('camera-help').textContent=cameras[mode][1]},
+  speed:value=>{speed=Number(value);arenaAudio.setSpeed(speed)},
 });
-$('crowd-toggle').addEventListener('click',async()=>{
-  await arenaAudio.setCrowd(!arenaAudio.crowdEnabled);
-  arenaAudio.setPlaying(playing);
-  updateAudioButtons();
-});
-$('voice-toggle').addEventListener('click',()=>{
-  const enabled=!arenaAudio.commentaryEnabled;
-  if(arenaAudio.setCommentary(enabled)&&enabled)arenaAudio.testSpeech();
-  updateAudioButtons();
-});
-updateAudioButtons();
+bindFullscreen(()=>toast('FULLSCREEN','このブラウザでは全画面表示を利用できません'));
+bindAudioButtons(arenaAudio,()=>playing,{startLabel:'♪ 音声開始'});
 function updateStats(){updatePlayerCard();const t=match.time;$('match-time').textContent=`${String(Math.floor(t/60)).padStart(2,'0')}:${String(Math.floor(t%60)).padStart(2,'0')}`;$('period').textContent=match.ended?'FT':match.restart?.type==='halftime'?'HT':match.half===1?'1ST':'2ND';for(let i=0;i<2;i++){const side=i===0?'home':'away';$(side+'-score').textContent=match.score[i];$(side+'-shots').textContent=match.shots[i];$(side+'-passes').textContent=match.passes[i]}const possession=Math.round(match.possession[0]/(match.possession[0]+match.possession[1])*100);$('home-possession').innerHTML=possession+'<span>%</span>';$('away-possession').innerHTML=(100-possession)+'<span>%</span>';$('possession-fill').style.width=possession+'%'}
 function updatePlayerCard(){
   const view=displayMatch;const player=view.celebration?view.players[view.celebration.scorer]:view.owner??(view.flight?view.players[view.flight.passer]:null);
