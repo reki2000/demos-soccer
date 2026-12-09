@@ -345,15 +345,10 @@ export class ArenaScene {
       const jumping=jumpHeight(p);
       // Defense faces the assigned player/ball while shuffling sideways.
       // Offense continues to face its movement direction.
-      if((!guard && p.team===this.match.possession && Number.isFinite(p.heading)) || motion.runFacing) {
-        const facing=motion.runFacing?Math.atan2(p.vx,p.vz):p.heading;
-        const turn=angleDelta(facing, model.group.rotation.y);
-        model.group.rotation.y+=turn*damp(dt, 24);
-      } else {
-        const facing=guard?.faceAngle ?? (p.speed>.1?Math.atan2(p.vx,p.vz):model.group.rotation.y);
-        const turn=angleDelta(facing, model.group.rotation.y);
-        model.group.rotation.y+=turn*damp(dt,guard?5.5:6);
-      }
+      const offense=!guard && p.team===this.match.possession && Number.isFinite(p.heading);
+      const facing=motion.runFacing ? Math.atan2(p.vx,p.vz) : offense ? p.heading : guard ? guard.faceAngle
+        : p.speed>.1 ? Math.atan2(p.vx,p.vz) : model.group.rotation.y;
+      model.group.rotation.y+=angleDelta(facing, model.group.rotation.y)*damp(dt,motion.runFacing||offense?24:guard?5.5:6);
       const dx=this.match.ball.x-p.x, dz=this.match.ball.z-p.z;
       const gap=Math.hypot(dx,dz);
       const bearing=Math.atan2(dx,dz)-model.group.rotation.y;

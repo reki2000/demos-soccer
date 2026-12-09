@@ -13,6 +13,9 @@ arenaAudio.voicePreference='male'; // Play-by-play and analyst are two different
 arenaAudio.speechRate=2.0; // Faster play-by-play than the 1.43 default; the analyst follows at 85% of this.
 const describePlay=createBasketballCommentary();
 let eventSeq=0, holdCallUntil=0;
+const TITLES={dunk:'DUNK ATTEMPT',fulltime:'FULL TIME',foul:'PERSONAL FOUL',freeThrowStart:'FREE THROWS',
+  freeThrowAttempt:'AT THE LINE',freeThrowMade:'FREE THROW GOOD',freeThrowMissed:'FREE THROW MISSED',violation:'SHOT CLOCK',
+  steal:'STEAL!',rebound:'REBOUND',shot:'SHOT ATTEMPT',feint:'CROSSOVER!',pass:'PASS'};
 const ANALYSIS_TYPES=['score','dunk','shot','miss','rebound','steal','foul','feint','freeThrowMade','pass'];
 function displayEvent(type, info) {
   const major = ['score','quarter','fulltime','violation','foul','freeThrowStart','freeThrowMade','freeThrowMissed'].includes(type);
@@ -25,18 +28,7 @@ function displayEvent(type, info) {
   const seq=++eventSeq;
   if(major)holdCallUntil=performance.now()+2200;
   const title=type==='score'?(info.dunk?'SLAM DUNK!':info.points===3?'THREE POINTS!':'TWO POINTS!')
-    : type === 'dunk' ? 'DUNK ATTEMPT'
-    : type === 'fulltime' ? 'FULL TIME'
-    : type === 'quarter' ? 'END OF Q' + info.completed
-    : type === 'foul' ? 'PERSONAL FOUL'
-    : type === 'freeThrowStart' ? 'FREE THROWS'
-    : type === 'freeThrowAttempt' ? 'AT THE LINE'
-    : type === 'freeThrowMade' ? 'FREE THROW GOOD'
-    : type === 'freeThrowMissed' ? 'FREE THROW MISSED'
-    : type === 'violation' ? 'SHOT CLOCK'
-    : type === 'steal' ? 'STEAL!' : type === 'rebound' ? 'REBOUND' : type === 'shot' ? 'SHOT ATTEMPT'
-    : type === 'feint' ? 'CROSSOVER!'
-    : type === 'pass' ? 'PASS' : 'PLAY ON';
+    : type==='quarter' ? 'END OF Q'+info.completed : TITLES[type] ?? 'PLAY ON';
   const narration=describePlay(type,info,match,squads);
   let description=narration;
   if (type === 'score') {
