@@ -174,7 +174,6 @@ const ANALYSIS={
   '{position}同士の距離感が良いんです。近いようでいて、相手一人では両方を見切れません。',
  ],
 };
-export const commentaryAnalysis=ANALYSIS;
 const POSITIONS=['ポイントガード','シューティングガード','スモールフォワード','パワーフォワード','センター'];
 export function createBasketballCommentary(random=Math.random) {
   const previous=new Map();

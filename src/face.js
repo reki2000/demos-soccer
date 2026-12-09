@@ -5,7 +5,7 @@ import { HEAD_SKIN, HEAD_HAIR } from './head-model.js';
 // shape, a brow shape, iris colours, nose/lip proportions and a coherent
 // skin-tone pool, so a Japanese squad, a French squad and a Brazilian
 // squad do not all read as the same face with different paint.
-export const FACE_TYPES = {
+const FACE_TYPES = {
   eastAsian: {
     eyes: ['almond', 'narrow', 'hooded', 'almond'],
     brows: ['straight', 'thin', 'straight', 'arched'],

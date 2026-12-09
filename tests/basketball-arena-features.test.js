@@ -6,7 +6,7 @@ import {BasketballMatch} from '../basketball/simulation.js';
 import {jumpHeight,runningBodyPose,startJump,advanceJumps} from '../basketball/athletic-motion.js';
 import {runningLegPose} from '../basketball/leg-gait.js';
 import {sidelineLayout} from '../basketball/sideline.js';
-import {ArenaAudio,commentaryLine,crowdReaction} from '../basketball/audio.js';
+import {ArenaAudio,crowdReaction} from '../basketball/audio.js';
 
 test('running raises the entire body and swings one foot into a lifted recovery',()=>{
   const still=runningBodyPose(.6,0),running=runningBodyPose(.6,3);
@@ -57,13 +57,9 @@ test('arena contains benches, substitutes, coaches and three distinct referees',
   assert.ok(layout.referees.every(x=>Math.abs(x.x)<13 && Math.abs(x.z)<7.5));
 });
 
-test('crowd intensity responds to scores and Japanese lines summarize key plays',()=>{
+test('crowd intensity responds to scores',()=>{
   assert.ok(crowdReaction('score')>crowdReaction('steal'));
   assert.ok(crowdReaction('steal')>crowdReaction('pass'));
-  const msg=commentaryLine('score',{team:0,points:3},[{code:'TKY'},{code:'OSK'}]);
-  assert.match(msg,/TKY/);
-  assert.match(msg,/スリー/);
-  assert.match(commentaryLine('foul',{team:1},[{code:'TKY'},{code:'OSK'}]),/ファウル/);
 });
 
 test('audio remains off until explicitly enabled and can cancel spoken commentary',()=>{
@@ -75,10 +71,10 @@ test('audio remains off until explicitly enabled and can cancel spoken commentar
   const audio=new ArenaAudio(mock);
   assert.equal(audio.crowdEnabled,false);
   assert.equal(audio.commentaryEnabled,false);
-  audio.onEvent('score',{team:0,points:2},[{code:'TKY'}]);
+  audio.onEvent('score',{team:0,points:2,commentary:'TKY'});
   assert.equal(spoken,'');
   audio.setCommentary(true);
-  audio.onEvent('score',{team:0,points:3},[{code:'TKY'}]);
+  audio.onEvent('score',{team:0,points:3,commentary:'TKY、スリーポイント成功！'});
   assert.match(spoken,/スリー/);
   audio.setCommentary(false);
   assert.ok(cancelled>=1);

@@ -1,29 +1,8 @@
 // Browser-only arena sound. Browsers require a user gesture before playback.
-export const ANNOUNCE_TYPES = new Set([
+const ANNOUNCE_TYPES = new Set([
   'shot','dunk','score','miss','rebound','steal','foul','freeThrowStart',
   'freeThrowAttempt','freeThrowMade','freeThrowMissed','quarter','violation','fulltime',
 ]);
-
-export function commentaryLine(type, details={}, teams=[]) {
-  const code=n=>teams[n]?.code??(n===0?'ホーム':'アウェー');
-  switch(type) {
-    case 'shot':return code(details.team)+'がシュート！';
-    case 'dunk':return code(details.team)+'、ダンクを狙います！';
-    case 'score':return code(details.team)+'、'+(details.points===3?'スリーポイント':'ツーポイント')+'成功！';
-    case 'miss':return 'シュートは外れました。リバウンドの争いです。';
-    case 'rebound':return code(details.team)+'がリバウンドを確保！';
-    case 'steal':return code(details.team)+'、スティール！';
-    case 'foul':return code(details.team)+'にファウル。'+(details.shooting?'シュート中の反則です。':'');
-    case 'freeThrowStart':return 'フリースロー、'+details.attempts+'本です。';
-    case 'freeThrowAttempt':return 'フリースローを放ちます。';
-    case 'freeThrowMade':return 'フリースロー成功！';
-    case 'freeThrowMissed':return 'フリースロー失敗です。';
-    case 'quarter':return 'クォーター終了です。';
-    case 'violation':return 'ショットクロック、バイオレーション。';
-    case 'fulltime':return '試合終了！';
-    default:return '';
-  }
-}
 
 export function crowdReaction(type) {
   if(['score','freeThrowMade'].includes(type))return 1;
@@ -373,14 +352,14 @@ export class ArenaAudio {
       }
     }
   }
-  onEvent(type,details,teams) {
+  onEvent(type,details) {
     this.react(type);
     if(!this.commentaryEnabled||!this.playing||!ANNOUNCE_TYPES.has(type))return;
     const now=Date.now();
     const urgent=['score','fulltime'].includes(type);
     if(this.speed>1&&!['score','fulltime','foul'].includes(type))return;
     if(now-this.lastSpoken<1300&&!urgent)return;
-    const line=details?.commentary||commentaryLine(type,details,teams);
+    const line=details?.commentary;
     if(!line)return;
     if(this.speak(line,urgent,'play',type))this.lastSpoken=now;
   }

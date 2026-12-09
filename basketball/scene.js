@@ -68,7 +68,7 @@ function woodTexture() {
 const hairColorsB = [0x1b2026, 0x3b2d22, 0x775139, 0x9b7449, 0x7a2e1d]; // athletes are in their 20s-30s: no grey hair
 // Face types (eye/brow shapes, iris, nose/lips, skin) and hairstyles come
 // from the shared face.js system, same as the soccer squads.
-export function createAthlete(player, team) {
+function createAthlete(player, team) {
   const group = new THREE.Group();
   // The torso pivots at the hips (y .99), not at the floor: leaning forward
   // while running now rotates the upper body around the waist, so the

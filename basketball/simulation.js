@@ -210,7 +210,7 @@ export class BasketballMatch {
     this.owner=null;
   }
   nearestDefender(player) {
-    return this.players.filter(p => p.team !== player.team).reduce((a, b) => dist(player, a) < dist(player, b) ? a : b);
+    return this.closestOf(1 - player.team, player);
   }
   movePlayers(dt) {
     updateMovement(this, dt);
@@ -334,12 +334,12 @@ export class BasketballMatch {
         this.ball = {...f.end};
         this.emit('score',{team:f.team,player:f.from,points:f.points,dunk:!!f.dunk});
         this.owner=null;
-        if(f.shootingFoul)this.beginFreeThrows(f.from,1);
+        if(f.shootingFoul)this.beginFreeThrows(f.from);
         else this.startScoredInbound(1-f.team);
       } else {
         this.emit('miss', {team: f.team, player: f.from, points: f.points});
         if (f.shootingFoul) {
-          this.beginFreeThrows(f.from,1);
+          this.beginFreeThrows(f.from);
           return;
         }
         this.flight={kind:'rebound',team:f.team,from:f.from,
@@ -384,7 +384,7 @@ export class BasketballMatch {
     if (shooting) return true; // Shot outcome decides the attempts (and-one vs two/three).
     const offense = attacker.team;
     if (this.teamFouls[defender.team] >= 5) {
-      this.beginFreeThrows(attackerId,1);
+      this.beginFreeThrows(attackerId);
     } else {
       const retainedClock = Math.max(14, this.shotClock);
       const previous={...this.ball};
@@ -395,10 +395,9 @@ export class BasketballMatch {
     }
     return true;
   }
-  beginFreeThrows(shooterId, attempts) {
-    attempts=1; // One visible attempt per foul in this simulator.
+  // One visible attempt per foul in this simulator.
+  beginFreeThrows(shooterId) {
     const shooter = this.players[shooterId];
-    if (!shooter || !Number.isInteger(attempts) || attempts < 1) return;
     const sign = this.direction(shooter.team);
     const incoming={...this.ball};
     this.possession = shooter.team;
@@ -406,8 +405,7 @@ export class BasketballMatch {
     this.owner = null;
     this.pause = 0;
     this.scoredInbound=null;
-    this.freeThrows = {shooter: shooterId, team: shooter.team, total: attempts, remaining: attempts,
-      completed:0,made:0,state:'setup',timer:FT_SETUP_SECONDS,lastMade:false,setupStart:incoming};
+    this.freeThrows = {shooter: shooterId, team: shooter.team, total: 1, state:'setup',timer:FT_SETUP_SECONDS,setupStart:incoming};
     // Arrange shooter at the stripe, teammates and opponents along the lane.
     for (const p of this.players) {
       p.speed = p.vx = p.vz = 0;
@@ -423,7 +421,7 @@ export class BasketballMatch {
     }
     this.ball={...incoming};
     this.ballControl={mode:'freeThrow',from:shooterId};
-    this.emit('freeThrowStart', {team: shooter.team, player: shooterId, attempts});
+    this.emit('freeThrowStart', {team: shooter.team, player: shooterId, attempts: 1});
   }
   updateFreeThrows(dt) {
     const ft = this.freeThrows;
@@ -444,7 +442,7 @@ export class BasketballMatch {
         ft.start = {...this.ball};
         ft.end = shotTarget(shooter,{x:direction*COURT.basketX},sample,.76);
         this.ftAttempts[ft.team]++;
-        this.emit('freeThrowAttempt', {team: ft.team, player: ft.shooter, attempt: ft.completed + 1, total: ft.total});
+        this.emit('freeThrowAttempt', {team: ft.team, player: ft.shooter, attempt: 1, total: 1});
       }
       return;
     }
@@ -454,31 +452,16 @@ export class BasketballMatch {
     if (ft.timer > 0) return;
     shooter.action = 'idle';
     shooter.actionTime = 0;
-    ft.completed++;
-    ft.remaining--;
-    ft.lastMade = ft.willMake;
     if (ft.willMake) {
       this.score[ft.team]++;
       this.ftMakes[ft.team]++;
-      ft.made++;
     }
     this.emit(ft.willMake ? 'freeThrowMade' : 'freeThrowMissed', {
-      team: ft.team, player: ft.shooter, attempt: ft.completed, total: ft.total,
-      remaining: ft.remaining, made: ft.made,
+      team: ft.team, player: ft.shooter, attempt: 1, total: 1, remaining: 0, made: ft.willMake ? 1 : 0,
     });
-    if (ft.remaining > 0) {
-      ft.state='setup';
-      ft.timer=FT_SETUP_SECONDS;
-      ft.setupStart={...this.ball};
-      shooter.action='idle';
-      return;
-    }
     this.freeThrows = null;
-    if (ft.lastMade) {
-      this.prepareInbound(1-ft.team,2);
-    } else {
-      this.awardRebound(ft.team, {afterFreeThrow: true});
-    }
+    if (ft.willMake) this.prepareInbound(1-ft.team,2);
+    else this.awardRebound(ft.team, {afterFreeThrow: true});
   }
   steal(team, playerId = team * 5) {
     const losingTeam = 1 - team;

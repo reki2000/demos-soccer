@@ -57,7 +57,7 @@ function displayEvent(type, info) {
       ' · ' + match.score.join(' : ');
   }
   $('commentary').textContent=narration;
-  arenaAudio.onEvent(type,{...info,commentary:narration},squads);
+  arenaAudio.onEvent(type,{...info,commentary:narration});
   // Analyst follow-up: a few seconds later the second voice explains the
   // meaning of the play and the background behind it, unless a newer play
   // has already taken the microphone.
