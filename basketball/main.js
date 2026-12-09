@@ -1,4 +1,4 @@
-import {setupViewControls,bindPlayback,bindFullscreen,bindAudioButtons} from '../src/view-controls.js';
+import {setupViewControls,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,formatClock} from '../src/view-controls.js';
 import { BasketballMatch, SQUADS, COURT, playerDisplayName } from './simulation.js';
 import { ArenaScene } from './scene.js';
 import { ArenaAudio } from './audio.js';
@@ -87,8 +87,7 @@ match = new BasketballMatch(displayEvent);
 function setPlaying(value) {
   playing = value;
   arenaAudio.setPlaying(value);
-  $('play').textContent = value ? 'Ⅱ' : '▶';
-  $('play').setAttribute('aria-label', value ? '一時停止' : '再生');
+  setPlayButton(value);
   $('live-label').textContent = match.ended ? 'FINAL SCORE' : value ? 'LIVE GAME' : 'PAUSED';
 }
 function restart() {
@@ -103,29 +102,11 @@ function restart() {
   $('commentary').textContent = 'ティップオフ！ ボールがコートを動き始める。';
   updateUI();
 }
-for (const side of ['home', 'away']) {
-  const select = $(side + '-select');
-  for (const item of SQUADS) {
-    const option = document.createElement('option');
-    option.value = item.id;
-    option.textContent = item.name;
-    select.add(option);
-  }
-}
-$('home-select').value = squads[0].id;
-$('away-select').value = squads[1].id;
-function refreshSquads(changed) {
-  const index = changed === 'home' ? 0 : 1, other = 1 - index;
-  const selected = SQUADS.find(s => s.id === $(changed + '-select').value);
-  if (selected.id === squads[other].id) {
-    squads[other] = squads[index];
-    $((index === 0 ? 'away' : 'home') + '-select').value = squads[other].id;
-  }
-  squads[index] = selected;
+bindTeamSelects(SQUADS, squads, item => item.name, () => {
   updateSquadLabels();
   restart();
   scene?.setSquads(squads);
-}
+});
 function updateSquadLabels() {
   for (let i = 0; i < 2; i++) {
     const side = i === 0 ? 'home' : 'away';
@@ -135,8 +116,6 @@ function updateSquadLabels() {
       '#' + squads[i].color.toString(16).padStart(6,'0');
   }
 }
-$('home-select').addEventListener('change', () => refreshSquads('home'));
-$('away-select').addEventListener('change', () => refreshSquads('away'));
 $('style-select').addEventListener('change', e => match.settings.style = e.target.value);
 bindPlayback(() => {
   if (match.ended) restart();
@@ -172,13 +151,9 @@ bindAudioButtons(arenaAudio, () => playing, {
 });
 
 
-function formatClock(time) {
-  const t = Math.max(0, Math.ceil(time));
-  return String(Math.floor(t / 60)).padStart(2,'0') + ':' + String(t % 60).padStart(2,'0');
-}
 function updateUI() {
   $('period').textContent = match.ended ? 'FT' : 'Q' + match.quarter;
-  $('match-time').textContent = formatClock(match.clock);
+  $('match-time').textContent = formatClock(Math.max(0, Math.ceil(match.clock)));
   $('shot-clock').textContent = match.freeThrows ? 'FT' : String(Math.ceil(match.shotClock)).padStart(2,'0');
   $('shot-clock').classList.toggle('urgent', match.shotClock <= 5);
   for (let i = 0; i < 2; i++) {

@@ -1,4 +1,4 @@
-import {setupViewControls,bindChoice,bindPlayback,bindFullscreen,bindAudioButtons} from './view-controls.js';
+import {setupViewControls,bindChoice,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,formatClock} from './view-controls.js';
 import {Highlights} from './highlights.js';
 import {Commentary} from './commentary.js';
 import {assignProfiles,playerPosition} from './roster.js';
@@ -51,9 +51,9 @@ const commentary=new Commentary(caption=>{
 new ResizeObserver(entries=>{const height=entries[0].contentRect.height;$('viewport').style.setProperty('--caption-offset',Math.ceil(height+40)+'px')}).observe($('commentary'));
 const match=new Match((title,subtitle)=>{toast(title,subtitle);commentary.event(title,match,teams);highlights.event(title,match)});assignProfiles(match,teams);let displayMatch=match;let scene;
 try{scene=new StadiumScene($('viewport'),match,teams);$('loading').remove()}catch(error){$('loading').textContent='3D表示を開始できませんでした。WebGL対応ブラウザで開いてください。';console.error(error)}
-for(const side of ['home','away']){const index=side==='home'?0:1;const select=$(side+'-select');for(const c of countries){const opt=document.createElement('option');opt.value=c.id;opt.textContent=`${c.name} / ${c.code}`;select.appendChild(opt)}select.value=teams[index].id;select.addEventListener('change',()=>{const next=countries.find(c=>c.id===select.value);if(teams[1-index].id===next.id){teams[1-index]=teams[index];$((index===0?'away':'home')+'-select').value=teams[index].id}teams[index]=next;refreshTeams();restart()})}
+bindTeamSelects(countries,teams,c=>`${c.name} / ${c.code}`,()=>{refreshTeams();restart()});
 function refreshTeams(){assignProfiles(match,teams);for(let i=0;i<2;i++){const side=i===0?'home':'away',c=teams[i];$(side+'-flag').textContent=c.flag;$(side+'-select-flag').textContent=c.flag;$(side+'-code').textContent=c.code;$('stat-'+side).textContent=c.english;document.querySelector('.'+side+'-color').style.background='#'+c.shirt.toString(16).padStart(6,'0')}scene?.makePlayers()}
-function setPlaying(value){playing=value;arenaAudio.setPlaying(value);$('play').textContent=value?'Ⅱ':'▶';$('play').setAttribute('aria-label',value?'一時停止':'再生');$('play').title=value?'一時停止（Space）':'再生（Space）';$('live-label').textContent=highlights.active?(value?'HIGHLIGHTS':'REPLAY PAUSED'):match.ended?'FULL TIME':value?'LIVE MATCH':'PAUSED'}
+function setPlaying(value){playing=value;arenaAudio.setPlaying(value);setPlayButton(value);$('live-label').textContent=highlights.active?(value?'HIGHLIGHTS':'REPLAY PAUSED'):match.ended?'FULL TIME':value?'LIVE MATCH':'PAUSED'}
 function restart(){arenaAudio.stopSpeech();highlights.reset();$('replay-badge').hidden=true;match.reset();displayMatch=match;assignProfiles(match,teams);setPlaying(true);commentary.reset(match,teams);toast('KICK OFF',`${teams[0].name} vs ${teams[1].name}`);updateStats()}
 $('commentary-toggle').addEventListener('click',()=>{commentary.setEnabled(!commentary.enabled);$('commentary-toggle').setAttribute('aria-pressed',String(commentary.enabled));$('commentary-toggle').title=commentary.enabled?'実況字幕をオフ':'実況字幕をオン';$('commentary').hidden=!commentary.enabled;$('viewport').classList.toggle('captions-on',commentary.enabled)});
 bindPlayback(()=>{if(match.ended&&!highlights.active)restart();else setPlaying(!playing)},restart);
@@ -77,7 +77,7 @@ setupViewControls({
 });
 bindFullscreen(()=>toast('FULLSCREEN','このブラウザでは全画面表示を利用できません'));
 bindAudioButtons(arenaAudio,()=>playing,{startLabel:'♪ 音声開始'});
-function updateStats(){updatePlayerCard();const t=match.time;$('match-time').textContent=`${String(Math.floor(t/60)).padStart(2,'0')}:${String(Math.floor(t%60)).padStart(2,'0')}`;$('period').textContent=match.ended?'FT':match.restart?.type==='halftime'?'HT':match.half===1?'1ST':'2ND';for(let i=0;i<2;i++){const side=i===0?'home':'away';$(side+'-score').textContent=match.score[i];$(side+'-shots').textContent=match.shots[i];$(side+'-passes').textContent=match.passes[i]}const possession=Math.round(match.possession[0]/(match.possession[0]+match.possession[1])*100);$('home-possession').innerHTML=possession+'<span>%</span>';$('away-possession').innerHTML=(100-possession)+'<span>%</span>';$('possession-fill').style.width=possession+'%'}
+function updateStats(){updatePlayerCard();const t=match.time;$('match-time').textContent=formatClock(Math.floor(t));$('period').textContent=match.ended?'FT':match.restart?.type==='halftime'?'HT':match.half===1?'1ST':'2ND';for(let i=0;i<2;i++){const side=i===0?'home':'away';$(side+'-score').textContent=match.score[i];$(side+'-shots').textContent=match.shots[i];$(side+'-passes').textContent=match.passes[i]}const possession=Math.round(match.possession[0]/(match.possession[0]+match.possession[1])*100);$('home-possession').innerHTML=possession+'<span>%</span>';$('away-possession').innerHTML=(100-possession)+'<span>%</span>';$('possession-fill').style.width=possession+'%'}
 function updatePlayerCard(){
   const view=displayMatch;const player=view.celebration?view.players[view.celebration.scorer]:view.owner??(view.flight?view.players[view.flight.passer]:null);
   const card=$('player-card');

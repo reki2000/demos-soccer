@@ -96,3 +96,31 @@ export function bindAudioButtons(audio, isPlaying, {startLabel, onEnabled = () =
   });
   refresh();
 }
+
+// Fills the home/away selects; picking the other side's team swaps the two.
+export function bindTeamSelects(list, teams, label, onChange) {
+  ['home', 'away'].forEach((side, index) => {
+    const select = $(side + '-select');
+    for (const item of list) select.add(new Option(label(item), item.id));
+    select.value = teams[index].id;
+    select.addEventListener('change', () => {
+      const next = list.find(item => item.id === select.value);
+      if (teams[1 - index].id === next.id) {
+        teams[1 - index] = teams[index];
+        $((index ? 'home' : 'away') + '-select').value = teams[index].id;
+      }
+      teams[index] = next;
+      onChange();
+    });
+  });
+}
+
+export function setPlayButton(playing) {
+  const label = playing ? '一時停止' : '再生';
+  $('play').textContent = playing ? 'Ⅱ' : '▶';
+  $('play').setAttribute('aria-label', label);
+  $('play').title = label + '（Space）';
+}
+
+// Whole seconds as mm:ss.
+export const formatClock = seconds => String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
