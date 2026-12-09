@@ -62,54 +62,27 @@ export class Match {
     this.possession = [.1, .1];
     this.ended = false;
     this.celebration = null;
-    this.lastTouchPlayer = 9;
     this.pause = 0;
     this.restart = null;
-    this.duel = null;
-    this.control = null;
     this.aerials = [0, 0];
     this.fouls = [0, 0];
     this.miscontrols = [0, 0];
     this.throwIns = [0, 0];
-    this.loose = null;
-    this.setPiece = null;
-    this.lastTouch = 0;
     this.duels = [0, 0];
-    this.cooldown = 1;
-    this.ball = { x: 0, z: 0, y: .15 };
-    this.flight = null;
     this.players = Array.from({ length: 22 }, (_, id) => ({
-      id, team: id < 11 ? 0 : 1, slot: id % 11,
-      x: 0, z: 0, vx: 0, vz: 0, speed: 0, turnRate: 0, angle: 0, running: 0, phase: id * .8,
-      decisionIn: this.random() * 1.4, intent: null,
-      pace: .91 + this.random() * .18, personality: this.random(),
-      tackleCooldown: 0, action: 'idle', contest: 0,
-      actionTime: 0, actionDuration: 0, jump: 0, fall: null, fallAmount: 0, fallRecover: 0, keeperReach: 0, keeperDive: 0,
+      id, team: id < 11 ? 0 : 1, slot: id % 11, turnRate: 0, phase: id * .8, decisionIn: this.random() * 1.4,
+      pace: .91 + this.random() * .18, personality: this.random(), actionDuration: 0, keeperReach: 0, keeperDive: 0,
     }));
     this.kickoff(0);
   }
 
   kickoff(team) {
+    this.haltPlayers();
     for (const p of this.players) {
-      const f = formations[this.settings[p.team].formation][p.slot];
-      const dir = this.direction(p.team);
-      p.x = (p.slot === 0 ? f[0] : Math.min(-3, f[0] - 12)) * dir;
-      p.z = f[1] * dir;
-      // Defending players must start outside the centre circle.
-      if (p.team !== team && p.slot !== 0 && Math.hypot(p.x, p.z) < 9.15) {
-        p.x = -9.5 * dir;
-      }
-      p.angle = Math.atan2(dir, 0);
-      p.running = 0;
-      p.speed = 0;
-      p.vx = p.vz = 0;
+      Object.assign(p, this.restartPosition(p, team));
+      p.angle = Math.atan2(this.direction(p.team), 0);
       p.intent = { x: p.x, z: p.z, role: 'hold' };
       p.decisionIn = .15 + this.random() * 1.25;
-      p.action = 'idle';
-      p.fall = null; p.fallAmount = 0; p.fallRecover = 0;
-      p.actionTime = 0;
-      p.jump = 0;
-      p.contest = 0;
       p.tackleCooldown = 0;
     }
     this.duel = null;
@@ -119,11 +92,14 @@ export class Match {
     this.lastTouch = team;
     this.owner = this.players[team * 11 + 9];
     this.lastTouchPlayer = this.owner.id;
-    this.owner.x = -.8 * this.direction(team);
-    this.owner.z = 0;
     this.ball = { x: 0, z: 0, y: .15 };
     this.flight = null;
     this.cooldown = 1.2;
+  }
+
+  haltPlayers() {
+    for (const p of this.players) Object.assign(p, { running: 0, speed: 0, vx: 0, vz: 0, action: 'idle', actionTime: 0,
+      jump: 0, contest: 0, fall: null, fallAmount: 0, fallRecover: 0 });
   }
 
   stopForRestart(type, team, seconds, spot = null) {
@@ -135,7 +111,7 @@ export class Match {
     this.flight = null;
     this.duel = null;
     this.control = null;
-    this.players.forEach(p => { p.running = 0; p.speed = 0; p.vx = p.vz = 0; p.action = 'idle'; p.actionTime = 0; p.jump = 0; p.contest = 0; p.fall = null; p.fallAmount = 0; p.fallRecover = 0; });
+    this.haltPlayers();
   }
 
   resumeRestart() {
@@ -217,8 +193,8 @@ export class Match {
       this.time = 5400;
       this.ended = true;
       this.duel = null;
-    this.control = null;
-    this.players.forEach(p => { p.running = 0; p.speed = 0; p.vx = p.vz = 0; p.action = 'idle'; p.actionTime = 0; p.jump = 0; p.contest = 0; p.fall = null; p.fallAmount = 0; p.fallRecover = 0; });
+      this.control = null;
+      this.haltPlayers();
       this.onEvent('FULL TIME', '試合終了');
       return;
     }
@@ -315,7 +291,7 @@ export class Match {
           v.vz *= .3;
         }
       }
-      const arrived = this.walkTo(scorer, c.target ?? { x: this.direction(c.team) * 46.5, z: c.laneSide * 29 }, 2.6, dt);
+      const arrived = this.walkTo(scorer, c.target, 2.6, dt);
       if (arrived) { scorer.speed = 0; scorer.running = 0; }
       scorer.action = 'celebrate';
       scorer.jump = 0;
