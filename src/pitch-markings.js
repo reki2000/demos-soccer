@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
-export function createPitchMarkings() {
+// Painted court/pitch lines merged into one flat mesh. `draw` receives
+// stripe(x, z, length, depth), arc(x, z, r, start, end) and spot(x, r).
+export function paintLines(width, color, y, draw) {
   const parts = [];
-  const width = .12;
   function place(geometry, x, z) {
     parts.push(geometry.rotateX(-Math.PI/2).translate(x,0,z));
   }
@@ -17,6 +18,17 @@ export function createPitchMarkings() {
   function spot(x,r) {
     place(new THREE.CircleGeometry(r,24),x,0);
   }
+  draw({stripe, arc, spot});
+  const geometry = mergeGeometries(parts);
+  for (const part of parts) part.dispose();
+  const paint = new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color,roughness:.94}));
+  paint.position.y=y;
+  paint.receiveShadow=true;
+  return paint;
+}
+
+export const createPitchMarkings = () => paintLines(.12, 0xeff0db, .043, ({stripe, arc, spot}) => {
+  const width = .12;
   for (const z of [-34,34]) stripe(0,z,105+width,width);
   stripe(0,0,width,68);
   arc(0,0,9.15);
@@ -34,10 +46,4 @@ export function createPitchMarkings() {
     arc(side*52.5,-34,1,inward/2,inward/2+Math.PI/2);
     arc(side*52.5,34,1,-inward/2-Math.PI/2,-inward/2);
   }
-  const geometry = mergeGeometries(parts);
-  for (const part of parts) part.dispose();
-  const paint = new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:0xeff0db,roughness:.94}));
-  paint.position.y=.043;
-  paint.receiveShadow=true;
-  return paint;
-}
+});

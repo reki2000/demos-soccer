@@ -12,29 +12,14 @@ import {shadowAppearance} from './shadows.js';
 import { runningLegPose } from './leg-gait.js';
 import {jumpHeight,runningBodyPose} from './athletic-motion.js';
 import {makeSidelines} from './sideline.js';
+import {paintLines} from '../src/pitch-markings.js';
 import {buildImportedHead, faceFor, SQUAD_FACE_POOLS, HAIRSTYLES} from '../src/face.js';
 import {lcg} from '../src/seeded.js';
 import {BALL_RADIUS,PASS_GATHER,PASS_CATCH,SHOT_GATHER,blend as ease} from './ball-motion.js';
 
 const material = (color, roughness = .8) => new THREE.MeshStandardMaterial({color, roughness, flatShading: true});
-const lineMaterial = new THREE.LineBasicMaterial({color: 0xf9e9c9});
 function cuboid(parent, dimensions, color, position) {
   return mesh(parent, new THREE.BoxGeometry(...dimensions), material(color), ...position);
-}
-function trace(parent, coords, color = 0xfff0d3) {
-  const geometry = new THREE.BufferGeometry().setFromPoints(coords.map(([x,z]) => new THREE.Vector3(x, .048, z)));
-  parent.add(new THREE.Line(geometry, color === 0xfff0d3 ? lineMaterial : new THREE.LineBasicMaterial({color})));
-}
-function rectangle(parent, x0, x1, z0, z1) {
-  trace(parent, [[x0,z0],[x1,z0],[x1,z1],[x0,z1],[x0,z0]]);
-}
-function arc(parent, x, z, radius, start = 0, end = Math.PI * 2) {
-  const points = [];
-  for (let i = 0; i <= 80; i++) {
-    const theta = start + (end - start) * i / 80;
-    points.push([x + Math.cos(theta) * radius, z + Math.sin(theta) * radius]);
-  }
-  trace(parent, points);
 }
 function woodTexture() {
   const canvas = document.createElement('canvas');
@@ -268,20 +253,22 @@ export class ArenaScene {
       mesh(this.world,new THREE.PlaneGeometry(3.5,COURT.width),new THREE.MeshBasicMaterial({color:0x456071,transparent:true,opacity:.24}),
         side*12.25,-.059,0).rotation.x=-Math.PI/2;
     }
-    rectangle(this.world,-14,14,-7.5,7.5);
-    trace(this.world,[[0,-7.5],[0,7.5]]);
-    arc(this.world,0,0,1.8);
-    for (const dir of [-1,1]) {
-      rectangle(this.world,dir<0?-14:8.2,dir<0?-8.2:14,-2.45,2.45);
-      arc(this.world,dir*8.2,0,1.8);
-      const points=[[dir*COURT.length/2,-COURT.cornerZ]];
-      const angle=Math.asin(COURT.cornerZ/COURT.threeRadius);
-      for(let i=0;i<=80;i++){
-        const theta=-angle+2*angle*i/80;
-        points.push([dir*(COURT.basketX-COURT.threeRadius*Math.cos(theta)),COURT.threeRadius*Math.sin(theta)]);
+    const w=.06;
+    this.world.add(paintLines(w,0xfff0d3,-.055,({stripe,arc})=>{
+      for(const z of [-7.5,7.5])stripe(0,z,28+w,w);
+      for(const x of [-14,0,14])stripe(x,0,w,15);
+      arc(0,0,1.8);
+      const corner=Math.asin(COURT.cornerZ/COURT.threeRadius), cornerX=COURT.basketX-COURT.threeRadius*Math.cos(corner);
+      for(const dir of [-1,1]){
+        const inward=dir>0?Math.PI:0;
+        stripe(dir*8.2,0,w,4.9+w);
+        for(const z of [-2.45,2.45])stripe(dir*11.1,z,5.8,w);
+        arc(dir*8.2,0,1.8);
+        for(const z of [-COURT.cornerZ,COURT.cornerZ])stripe(dir*(cornerX+14)/2,z,14-cornerX,w);
+        arc(dir*COURT.basketX,0,COURT.threeRadius,inward-corner,inward+corner);
       }
-      points.push([dir*COURT.length/2,COURT.cornerZ]);
-      trace(this.world,points);
+    }));
+    for (const dir of [-1,1]) {
       cuboid(this.world,[.16,3.35,.18],0x677987,[dir*14.4,1.55,0]);
       const boardX = dir * (COURT.basketX + .38);
       cuboid(this.world,[14.4-Math.abs(boardX),.12,.15],0x667681,[(dir*14.4+boardX)/2,3.30,0]);
