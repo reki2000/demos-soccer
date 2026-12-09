@@ -1,5 +1,6 @@
 // Renderer mechanics shared by the football and basketball scenes.
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 // Adds a mesh that casts and receives shadows to `parent` at (x, y, z).
 export function addMesh(parent, geometry, material, x = 0, y = 0, z = 0) {
@@ -11,22 +12,68 @@ export function addMesh(parent, geometry, material, x = 0, y = 0, z = 0) {
   return result;
 }
 
+// Scene, renderer, camera, (initially disabled) orbit controls, the ring
+// under the ball holder and resize handling, shared by both sports.
+export function initView(view, container, o) {
+  view.scene = new THREE.Scene();
+  view.scene.background = new THREE.Color(o.sky);
+  view.scene.fog = new THREE.Fog(o.sky, o.fog[0], o.fog[1]);
+  const renderer = view.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, o.pixelRatio));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = o.exposure;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+  view.camera = new THREE.PerspectiveCamera(o.fov, 1, o.near, o.far);
+  view.camera.position.set(...o.position);
+  view.cameraTarget = new THREE.Vector3();
+  view.controls = Object.assign(new OrbitControls(view.camera, renderer.domElement), { enableDamping: true, enabled: false, ...o.orbit });
+  view.mode = 'follow';
+  const [inner, outer, segments, color] = o.halo;
+  view.halo = new THREE.Mesh(new THREE.RingGeometry(inner, outer, segments),
+    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: .8 }));
+  view.halo.rotation.x = -Math.PI / 2;
+  view.scene.add(view.halo);
+  view.resize = new ResizeObserver(() => {
+    const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
+    renderer.setSize(w, h, false);
+    view.camera.aspect = w / h;
+    view.camera.updateProjectionMatrix();
+  });
+  view.resize.observe(container);
+}
+
+// The halo marks the current ball holder at floor height y.
+export function placeHalo(view, owner, y) {
+  view.halo.visible = !!owner;
+  if (owner) view.halo.position.set(owner.x, y, owner.z);
+}
+
 // Switches between scripted cameras and the free orbit camera; the orbit
 // starts from where the scripted camera was looking.
-export function setCameraMode(view, mode, lookTarget) {
+export function setCameraMode(view, mode) {
   view.mode = mode;
   view.controls.enabled = mode === 'free';
   if (mode === 'free') {
-    view.controls.target.copy(lookTarget);
+    view.controls.target.copy(view.cameraTarget);
     view.controls.update();
   }
 }
 
-// Eases the camera position, its look target and FOV toward a framed shot.
-export function easeCamera(camera, lookTarget, position, target, fov, blend, targetBlend = blend) {
-  camera.position.lerp(position, blend);
-  lookTarget.lerp(target, targetBlend);
-  camera.lookAt(lookTarget);
-  camera.fov = THREE.MathUtils.lerp(camera.fov, fov, blend);
-  camera.updateProjectionMatrix();
+const shotPosition = new THREE.Vector3(), shotTarget = new THREE.Vector3();
+// Renders one frame. `shot` is [position, look target, fov] for a scripted
+// camera, eased toward with the given blends; null leaves the orbit in charge.
+export function frameCamera(view, shot, blend, targetBlend = blend) {
+  if (!shot) view.controls.update();
+  else {
+    const [position, target, fov] = shot, camera = view.camera;
+    camera.position.lerp(shotPosition.set(...position), blend);
+    view.cameraTarget.lerp(shotTarget.set(...target), targetBlend);
+    camera.lookAt(view.cameraTarget);
+    camera.fov = THREE.MathUtils.lerp(camera.fov, fov, blend);
+    camera.updateProjectionMatrix();
+  }
+  view.renderer.render(view.scene, view.camera);
 }

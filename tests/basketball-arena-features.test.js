@@ -188,9 +188,9 @@ test('basketball default progression is 30 percent faster',()=>{
 });
 
 test('basketball default camera is the ball-follow mode',()=>{
-  const scene=readFileSync(new URL('../basketball/scene.js',import.meta.url),'utf8');
+  const scene=readFileSync(new URL('../src/scene-kit.js',import.meta.url),'utf8');
   const html=readFileSync(new URL('../basketball/index.html',import.meta.url),'utf8');
-  assert.match(scene,/this\.mode = 'follow'/);
+  assert.match(scene,/view\.mode = 'follow'/);
   assert.match(html,/<button data-camera="follow" class="active"/);
   assert.match(html,/id="camera-label">BALL FOLLOW</);
 });

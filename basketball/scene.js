@@ -2,8 +2,7 @@ import { angleDelta, damp } from '../src/math.js';
 import {aimLimb} from '../src/limb-ik.js';
 import {createArenaCrowd} from './stands.js';
 import * as THREE from 'three';
-import {addMesh as mesh, setCameraMode, easeCamera} from '../src/scene-kit.js';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import {addMesh as mesh, setCameraMode, initView, placeHalo, frameCamera} from '../src/scene-kit.js';
 import {createBasketball, createHoopNet} from './equipment.js';
 import { COURT } from './simulation.js';
 import { guardPose } from './guard-pose.js';
@@ -232,27 +231,8 @@ export class ArenaScene {
     this.container = container;
     this.match = match;
     this.squads = squads;
-    this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x141c29);
-    this.scene.fog = new THREE.Fog(0x141c29, 48, 95);
-    this.renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.35;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    container.appendChild(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(43, 1, .15, 240);
-    this.camera.position.set(0, 18, 25);
-    this.target = new THREE.Vector3();
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
-    this.controls.minDistance = 8;
-    this.controls.maxDistance = 58;
-    this.controls.maxPolarAngle = Math.PI * .49;
-    this.controls.enabled = false;
-    this.mode = 'follow';
+    initView(this, container, {sky: 0x141c29, fog: [48, 95], pixelRatio: 1.8, exposure: 1.35, fov: 43, near: .15, far: 240,
+      position: [0, 18, 25], orbit: {minDistance: 8, maxDistance: 58, maxPolarAngle: Math.PI * .49}, halo: [.36, .47, 36, 0xbdf7d8]});
     this.scene.add(new THREE.HemisphereLight(0xeaf5ff, 0x483326, 2.2));
     for (const x of [-11, 11]) for (const z of [-9, 9]) {
       const light = new THREE.SpotLight(0xffffff, 180, 75, Math.PI / 3.5, .65);
@@ -278,18 +258,6 @@ export class ArenaScene {
     this.ball = createBasketball();
     this.scene.add(this.ball);
     this.spinAxis = new THREE.Vector3();
-    this.halo = new THREE.Mesh(new THREE.RingGeometry(.36,.47,36),
-      new THREE.MeshBasicMaterial({color:0xbdf7d8,side:THREE.DoubleSide,transparent:true,opacity:.8}));
-    this.halo.rotation.x = -Math.PI / 2;
-    this.halo.position.y = .065;
-    this.scene.add(this.halo);
-    this.resize = new ResizeObserver(() => {
-      const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
-      this.renderer.setSize(w,h,false);
-      this.camera.aspect = w/h;
-      this.camera.updateProjectionMatrix();
-    });
-    this.resize.observe(container);
   }
   makeCourt() {
     cuboid(this.world,[45,.55,29],0x1b252f,[0,-.37,0]);
@@ -369,7 +337,7 @@ export class ArenaScene {
     this.sideline=makeSidelines(this.world,THREE,this.squads);
   }
   setCamera(mode) {
-    setCameraMode(this,mode,this.target);
+    setCameraMode(this,mode);
   }
   update(dt, gameDt = dt) {
     for (const model of this.models) {
@@ -521,31 +489,12 @@ export class ArenaScene {
       const pull=t<.65 ? Math.sin(Math.PI*t/.65)**2 : 0;
       net.morphTargetInfluences[0]=pull;
     }
-    this.halo.visible=!!this.match.owner;
-    if(this.match.owner) this.halo.position.set(this.match.owner.x,.06,this.match.owner.z);
-    if(this.mode==='free') this.controls.update();
-    else {
-      const p=this.match.owner;
-      const ball=this.match.ball;
-      const dir=this.match.direction(this.match.possession);
-      let target, cameraPos, fov;
-      if(this.mode==='tactical'){
-        target=new THREE.Vector3(0,0,0);
-        cameraPos=new THREE.Vector3(.01,37,.01);
-        fov=46;
-      }else if(this.mode==='follow'){
-        target=new THREE.Vector3(ball.x,.8,ball.z);
-        cameraPos=new THREE.Vector3(ball.x-dir*5,8,ball.z+12);
-        fov=48;
-      }else {
-        target=new THREE.Vector3(ball.x*.27,.3,ball.z*.20);
-        cameraPos=new THREE.Vector3(ball.x*.27,17.2,24);
-        fov=44;
-      }
-      const factor=damp(Math.min(dt,.08),1.55);
-      easeCamera(this.camera,this.target,cameraPos,target,fov,factor);
-    }
-    this.renderer.render(this.scene,this.camera);
+    placeHalo(this,this.match.owner,.06);
+    const ball=this.match.ball, dir=this.match.direction(this.match.possession);
+    const framing=this.mode==='free' ? null : this.mode==='tactical' ? [[.01,37,.01],[0,0,0],46]
+      : this.mode==='follow' ? [[ball.x-dir*5,8,ball.z+12],[ball.x,.8,ball.z],48]
+      : [[ball.x*.27,17.2,24],[ball.x*.27,.3,ball.z*.20],44];
+    frameCamera(this,framing,damp(Math.min(dt,.08),1.55));
   }
   dispose() {
     this.resize.disconnect();
