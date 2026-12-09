@@ -140,18 +140,29 @@ test('free throw runs exactly one release and ends without a second shot',()=>{
   assert.equal(game.possession,1);
 });
 
-test('missed shooting foul yields one attempt and rebound',()=>{
-  const sequence=[.01,.99,.99,.5];
-  const game=new BasketballMatch(()=>{},()=>sequence.shift()??.5);
+// Home ball-handler shoots from `range` metres out with defender #5 `gap`
+// metres beside him (on the shooter's line unless `z` is given).
+function fouledShot(random, range, gap, z) {
+  const game=new BasketballMatch(()=>{},random);
   const shooter=game.owner;
-  shooter.x=game.direction(0)*(COURT.basketX-4);
-  game.players[5].x=shooter.x+.3;
-  game.players[5].z=shooter.z;
+  shooter.x=game.direction(0)*(COURT.basketX-range);
+  game.players[5].x=shooter.x+gap;
+  game.players[5].z=z??shooter.z;
   game.shoot();
-  assert.equal(game.flight.shootingFoul,true);
+  return game;
+}
+// Lands the shot, expects one free throw and plays it out.
+function shootOneFreeThrow(game) {
   game.updateFlight(game.flight.duration);
   assert.equal(game.freeThrows.total,1);
   game.updateFreeThrows(5);game.updateFreeThrows(7);
+}
+const sequenced=values=>()=>values.shift()??.5;
+
+test('missed shooting foul yields one attempt and rebound',()=>{
+  const game=fouledShot(sequenced([.01,.99,.99,.5]),4,.3);
+  assert.equal(game.flight.shootingFoul,true);
+  shootOneFreeThrow(game);
   assert.equal(game.ftAttempts[0],1);
   assert.equal(game.freeThrows,null);
   assert.equal(game.rebounds[1],1);
@@ -159,17 +170,9 @@ test('missed shooting foul yields one attempt and rebound',()=>{
 });
 
 test('three-point shooting foul also shows one free throw',()=>{
-  const sequence=[.01,.99,.3];
-  const game=new BasketballMatch(()=>{},()=>sequence.shift()??.5);
-  const shooter=game.owner;
-  shooter.x=game.direction(0)*(COURT.basketX-7.3);
-  game.players[5].x=shooter.x+.2;
-  game.players[5].z=0;
-  game.shoot();
+  const game=fouledShot(sequenced([.01,.99,.3]),7.3,.2,0);
   assert.equal(game.flight.points,3);
-  game.updateFlight(game.flight.duration);
-  assert.equal(game.freeThrows.total,1);
-  game.updateFreeThrows(5);game.updateFreeThrows(7);
+  shootOneFreeThrow(game);
   assert.equal(game.ftAttempts[0],1);
   assert.equal(game.ftMakes[0],1);
   assert.deepEqual(game.score,[1,0]);
@@ -177,12 +180,7 @@ test('three-point shooting foul also shows one free throw',()=>{
 });
 
 test('made field goal with a shooting foul adds one free throw',()=>{
-  const game=new BasketballMatch(()=>{},()=>0);
-  const shooter=game.owner;
-  shooter.x=game.direction(0)*(COURT.basketX-3);
-  game.players[5].x=shooter.x+.3;
-  game.players[5].z=shooter.z;
-  game.shoot();
+  const game=fouledShot(()=>0,3,.3);
   assert.equal(game.flight.shootingFoul,true);
   game.updateFlight(game.flight.duration);
   assert.deepEqual(game.score,[2,0]);
