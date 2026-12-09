@@ -1,4 +1,4 @@
-import { clamp } from '../src/math.js';
+import { clamp, smoothstep } from '../src/math.js';
 // Renderer-independent ball and hand coordinates. Three.js and simulation
 // consume the same trajectory, so the visible palm follows the actual ball.
 export const BALL_RADIUS = .119;
@@ -11,7 +11,7 @@ export function passFlightDuration(distance) {
   return .32 + Math.max(0,distance)/12;
 }
 export const lerp = (a,b,t) => a+(b-a)*t;
-export const blend = t => { const u=clamp(t,0,1);return u*u*(3-2*u); };
+export const blend = smoothstep;
 export function mixPoint(a,b,t) {
   return {x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t),z:lerp(a.z,b.z,t)};
 }

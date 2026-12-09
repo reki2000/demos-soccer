@@ -58,3 +58,13 @@ export function gaitPose(phase, speed, scale = 1, tempo = 1) {
   });
   return { feet, hipOffset, sprint, moving, duty };
 }
+
+// Two-bone leg in the forward (Z) / vertical (Y) plane, foot relative to the
+// hip (y < 0 below it). Positive knee flexion folds the shin backward; the
+// ankle angle counter-rotates so the foot keeps the thigh's original pitch.
+export function solveLeg(z, y, upper = .47, lower = .46) {
+  const d = clamp(Math.hypot(z, y), .15, upper + lower - .002);
+  const kneeX = Math.acos(clamp((d * d - upper * upper - lower * lower) / (2 * upper * lower), -1, 1));
+  const hipX = Math.atan2(-z, -y) - Math.acos(clamp((upper * upper + d * d - lower * lower) / (2 * upper * d), -1, 1));
+  return { hipX, kneeX, ankleX: -hipX - kneeX };
+}

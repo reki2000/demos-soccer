@@ -4,7 +4,7 @@ import {keeperShape,keeperArmScale} from './keeper.js';
 import * as THREE from 'three';
 import { addMesh as mesh } from './scene-kit.js';
 import { getPlayerProfile } from './roster.js';
-import { gaitPose, bodyLean, strideTempo } from './gait.js';
+import { gaitPose, bodyLean, strideTempo, solveLeg } from './gait.js';
 import { buildImportedHead } from './face.js';
 import { fnv1a } from './seeded.js';
 
@@ -126,9 +126,15 @@ export function createPlayer(p, team) {
 const limbTarget=new THREE.Vector3(), gloveNormal=new THREE.Vector3();
 const elbowPole=new THREE.Vector3(), kneePole=new THREE.Vector3(0,0,1);
 const ankleLevel=new THREE.Quaternion();
+// Reach the foot to a world point, keeping the sole level with the ground.
+function reachFoot(model, leg, target, pole, weight) {
+  aimLimb(leg.hip, leg.knee, SHIN, target, pole, weight);
+  ankleLevel.copy(model.pelvis.quaternion).multiply(leg.hip.quaternion).multiply(leg.knee.quaternion).invert();
+  leg.ankle.quaternion.slerp(ankleLevel, weight);
+}
 
 function poseKickLegs(model, p, side, progress, weight) {
-  const { g, pelvis, legs, heightScale } = model;
+  const { g, legs, heightScale } = model;
   const release = p.kickRelease;
   const bearing = release?.angle ?? p.angle;
   const cos = Math.cos(bearing), sin = Math.sin(bearing);
@@ -145,9 +151,7 @@ function poseKickLegs(model, p, side, progress, weight) {
   // The support ankle stays on the release footprint through contact.
   limbTarget.set(plantX, .093 * heightScale + lift, plantZ);
   kneePole.set(-side * .14, 0, 1);
-  aimLimb(support.hip, support.knee, SHIN, limbTarget, kneePole, plant);
-  ankleLevel.copy(pelvis.quaternion).multiply(support.hip.quaternion).multiply(support.knee.quaternion).invert();
-  support.ankle.quaternion.slerp(ankleLevel, plant);
+  reachFoot(model, support, limbTarget, kneePole, plant);
 
   // Start at the release point, then carry the boot up and across the body.
   limbTarget.set(side * (.11 - swing * .17), .093 + swing * .37, .29 + swing * .13);
@@ -159,9 +163,7 @@ function poseKickLegs(model, p, side, progress, weight) {
     limbTarget.z += (release.ballZ - sin * side * .065 - cos * .14 - limbTarget.z) * contact;
   }
   kneePole.set(side * .20, 0, 1);
-  aimLimb(strike.hip, strike.knee, SHIN, limbTarget, kneePole, weight);
-  ankleLevel.copy(pelvis.quaternion).multiply(strike.hip.quaternion).multiply(strike.knee.quaternion).invert();
-  strike.ankle.quaternion.slerp(ankleLevel, weight);
+  reachFoot(model, strike, limbTarget, kneePole, weight);
 }
 
 export function posePlayer(model, p, ball, flight) {
@@ -192,14 +194,8 @@ export function posePlayer(model, p, ball, flight) {
   const ARM_LAG = .6;
   const gaitLag = gaitPose(phase - ARM_LAG, speed, model.heightScale,tempo);
   const thigh=THIGH*model.legScale, shin=SHIN*model.legScale;
-  const lagHipAngle = i => {
-    const lf = gaitLag.feet[i];
-    const fz = lf.z * (p.strideDirection ?? 1), fy = lf.y;
-    const down = pelvis.position.y + bounce - fy;
-    const reach = clamp(Math.hypot(down, fz), .15, thigh + shin - .003);
-    return Math.atan2(-fz, down) - Math.acos(clamp(
-      (thigh * thigh + reach * reach - shin * shin) / (2 * thigh * reach), -1, 1));
-  };
+  const hipY = pelvis.position.y + bounce;
+  const lagHipAngle = i => solveLeg(gaitLag.feet[i].z * (p.strideDirection ?? 1), gaitLag.feet[i].y - hipY, thigh, shin).hipX;
   g.position.set(p.x, .045 + (bounce + (p.jump || 0)) * model.heightScale, p.z);
   g.rotation.set(0, p.angle, 0, 'YXZ');
   pelvis.position.x=keeper?.shift??(-kickSide * .075 * kick);
@@ -238,13 +234,8 @@ export function posePlayer(model, p, ball, flight) {
       footZ += footTrap * (.40 - actionProgress * .17);
       footY += footTrap * (p.action === 'cushion' ? .43 : .07);
     }
-    const down = pelvis.position.y + bounce - footY;
-    const reach = clamp(Math.hypot(down, footZ), .15, thigh + shin - .003);
     // Two-bone inverse kinematics keeps the supporting boot close to the ground.
-    const hipAngle = Math.atan2(-footZ, down) - Math.acos(clamp(
-      (thigh * thigh + reach * reach - shin * shin) / (2 * thigh * reach), -1, 1));
-    const kneeAngle = Math.PI - Math.acos(clamp(
-      (thigh * thigh + shin * shin - reach * reach) / (2 * thigh * shin), -1, 1));
+    const { hipX: hipAngle, kneeX: kneeAngle } = solveLeg(footZ, footY - hipY, thigh, shin);
     legs[i].hip.rotation.x = hipAngle;
     legs[i].hip.rotation.y = arms[i].side === side ? side*footTrap*.65 : 0;
     const cut=clamp(p.turnRate||0,-3,3)*.038*run;
@@ -310,9 +301,7 @@ export function posePlayer(model, p, ball, flight) {
       limbTarget.set(p.x+Math.cos(p.angle)*across+Math.sin(p.angle)*ahead,
         .14+(p.jump||0)*model.heightScale,p.z-Math.sin(p.angle)*across+Math.cos(p.angle)*ahead);
       kneePole.set(side*.55,0,1);
-      aimLimb(leg.hip,leg.knee,SHIN,limbTarget,kneePole,crouch);
-      ankleLevel.copy(leg.hip.quaternion).multiply(leg.knee.quaternion).invert();
-      leg.ankle.quaternion.slerp(ankleLevel,crouch);
+      reachFoot(model,leg,limbTarget,kneePole,crouch);
     }
     const parry=p.action==='parry', caught=p.action==='catch';
     const blend=parry ? Math.min(1,3*p.actionTime/p.actionDuration) : caught?1:p.keeperReach;
@@ -337,9 +326,7 @@ export function posePlayer(model, p, ball, flight) {
       Math.max(.13,Math.min(.72,ball.y)),ball.z-Math.sin(p.angle)*useSide*.10-Math.cos(p.angle)*.11);
     const touch=footTrap>0 ? Math.min(1,actionProgress/.20,(1-actionProgress)/.18) : .55*prepare;
     kneePole.set(useSide*.12,0,1);
-    aimLimb(leg.hip,leg.knee,SHIN,limbTarget,kneePole,touch);
-    ankleLevel.copy(leg.hip.quaternion).multiply(leg.knee.quaternion).invert();
-    leg.ankle.quaternion.slerp(ankleLevel,touch);
+    reachFoot(model,leg,limbTarget,kneePole,touch);
   }
   const fall = p.fallAmount || 0;
   if (fall > 0) {
