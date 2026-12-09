@@ -55,7 +55,7 @@ test('running has aerial phases, knee recovery, and finite poses through a full 
 });
 
 test('crowd has varied clothing, skin tones, accessories, and animated supporters', () => {
-  const crowd = createCrowd(countries.slice(0, 2));
+  const crowd = createCrowd(countries.slice(0, 2).map(c => c.shirt));
   const [bodies, heads] = crowd.group.children;
   assert.ok(bodies.count > 3000);
   assert.equal(heads.count, bodies.count);

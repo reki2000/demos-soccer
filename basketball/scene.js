@@ -1,6 +1,7 @@
 import { angleDelta, damp } from '../src/math.js';
 import {aimLimb} from '../src/limb-ik.js';
-import {createArenaCrowd} from './stands.js';
+import {arenaSeats} from './stands.js';
+import {createCrowd, animateCrowd} from '../src/crowd.js';
 import * as THREE from 'three';
 import {addMesh as mesh, setCameraMode, initView, placeHalo, frameCamera, disposeObject} from '../src/scene-kit.js';
 import {createBasketball, createHoopNet} from './equipment.js';
@@ -312,7 +313,7 @@ export class ArenaScene {
         cuboid(this.world,[1.45,.75,30],row%2?0x233044:0x35465b,[x,.4+row*.74,0]);
       }
     }
-    this.world.add(createArenaCrowd());
+    this.makeCrowd();
     for(const x of [-15.6,15.6]) {
       cuboid(this.world,[.7,7,.7],0x233044,[x,10,-16]);
       cuboid(this.world,[.7,7,.7],0x233044,[x,10,16]);
@@ -328,8 +329,13 @@ export class ArenaScene {
       return model;
     });
   }
+  makeCrowd() {
+    if(this.crowd)disposeObject(this.crowd.group);
+    this.crowd=createCrowd(this.squads.map(s=>s.color),arenaSeats,795);
+    this.world.add(this.crowd.group);
+  }
   setSquads(squads) {
-    this.squads=squads;this.makePlayers();
+    this.squads=squads;this.makePlayers();this.makeCrowd();
     this.sideline.group.removeFromParent();
     this.sideline=makeSidelines(this.world,THREE,this.squads);
   }
@@ -459,6 +465,7 @@ export class ArenaScene {
       }
     }
     this.sideline.update(this.match,dt);
+    if(gameDt>0)animateCrowd(this.crowd,dt);
     const b=this.match.ball;
     this.ball.position.set(b.x,b.y,b.z);
     const ballShade=shadowAppearance(b.y,.54);

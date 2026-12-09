@@ -1,23 +1,35 @@
 import * as THREE from 'three';
 import { lcg } from './seeded.js';
 
-export function createCrowd(teams) {
-  const group = new THREE.Group();
+// Seated supporters for the football stands: rows with gaps for the stair
+// aisles; blocks alternate between the two teams' supporters.
+export function stadiumSeats(random) {
   const people = [];
-  const random = lcg(1931);
-  // Seated supporters occupy rows with gaps for the stair aisles.
+  const block = (along, z) => Math.abs(Math.floor((along + 70) / 18) + (z > 0 ? 1 : 0)) % 2;
   for (const side of [-1, 1]) {
     for (let row = 0; row < 12; row++) {
       for (let column = 0; column < 133; column++) {
         if (column % 22 < 2 || random() < .07) continue;
-        people.push({ x: column - 66 + random() * .18, y: 2 + row * .9, z: side * (44 + row * 1.2), facing: side === 1 ? Math.PI : 0 });
+        const x = column - 66 + random() * .18, z = side * (44 + row * 1.2);
+        people.push({ x, y: 2 + row * .9, z, facing: side === 1 ? Math.PI : 0, block: block(x, z) });
       }
       for (let column = 0; column < 80; column++) {
         if (column % 20 < 2 || random() < .08) continue;
-        people.push({ x: side * (62 + row * 1.2), y: 2 + row * .9, z: column - 40 + random() * .18, facing: side === 1 ? -Math.PI / 2 : Math.PI / 2 });
+        const z = column - 40 + random() * .18;
+        people.push({ x: side * (62 + row * 1.2), y: 2 + row * .9, z, facing: side === 1 ? -Math.PI / 2 : Math.PI / 2, block: block(z, z) });
       }
     }
   }
+  return people;
+}
+
+// Instanced supporters (body, head, hair, arms, scarves) for both sports.
+// `colors` are the two teams' shirt colours; `seats(random)` lists
+// {x, y, z, facing, block} with block 0/1 choosing the supported team.
+export function createCrowd(colors, seats = stadiumSeats, seed = 1931) {
+  const group = new THREE.Group();
+  const random = lcg(seed);
+  const people = seats(random);
   const count = people.length;
   const mat = () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
   // The crowd is ~4,300 instanced people and dominates the frame's
@@ -33,7 +45,7 @@ export function createCrowd(teams) {
   group.add(bodies, heads, hair, arms, scarves);
   const object = new THREE.Object3D();
   const color = new THREE.Color();
-  const palette = [teams[0].shirt, teams[1].shirt, 0xf0e9d3, 0x263e45, 0xab5046, 0x607b9a, 0x839769, 0x343846, 0xd2ae61];
+  const palette = [...colors, 0xf0e9d3, 0x263e45, 0xab5046, 0x607b9a, 0x839769, 0x343846, 0xd2ae61];
   const skin = [0xe2b88d, 0xb98259, 0x835736, 0xf1cbb0, 0xa66d44];
   const hairstyles = [0x252822, 0x614430, 0xa78653, 0x898d86];
   const waving = [];
@@ -43,9 +55,8 @@ export function createCrowd(teams) {
     const p = people[i];
     const scale = .8 + random() * .36;
     const leaning = (random() - .5) * .18;
-    const along = Math.abs(p.x) > 61 && Math.abs(p.z) < 42 ? p.z : p.x;
-    const block = Math.abs(Math.floor((along + 70) / 18) + (p.z > 0 ? 1 : 0)) % 2;
-    const shirt = random() < .39 ? teams[block].shirt : palette[Math.floor(random() * palette.length)];
+    const block = p.block;
+    const shirt = random() < .39 ? colors[block] : palette[Math.floor(random() * palette.length)];
     object.position.set(p.x, p.y, p.z);
     object.rotation.set(leaning, p.facing, (random() - .5) * .08);
     object.scale.set(scale, scale, scale * .7);
@@ -72,7 +83,7 @@ export function createCrowd(teams) {
       object.scale.set(scale,scale*(across ? 1.8 : 1),scale);
       object.updateMatrix();
       scarves.setMatrixAt(scarfCount,object.matrix);
-      scarves.setColorAt(scarfCount,color.set(teams[block].shirt));
+      scarves.setColorAt(scarfCount,color.set(colors[block]));
       scarfCount++;
     }
     const cheer = random() < .17;
