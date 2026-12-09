@@ -1,3 +1,4 @@
+import { angleDelta, mixPoint } from './math.js';
 const PLAYER_FIELDS = ['id','team','slot','x','z','vx','vz','speed','angle','phase','running','jump','contest','action','actionTime','actionDuration','fallAmount','fallRecover','strideDirection','turnRate','accel','keeperReach','keeperDive','keeperLow','saveSide','saveX','saveY','saveZ','receiveSide','kickRelease'];
 function frameOf(match, at) {
   return { at, time: match.time, half: match.half, score: [...match.score], ball: {...match.ball},
@@ -55,15 +56,14 @@ export class Highlights {
     }
     let i=0;while(i<frames.length-2&&frames[i+1].at<at)i++;
     const a=frames[i],b=frames[i+1],t=Math.max(0,Math.min(1,(at-a.at)/Math.max(.001,b.at-a.at)));
-    const mixed={...a,ball:{},players:a.players.map((p,n)=>{
+    const mixed={...a,ball:mixPoint(a.ball,b.ball,t),players:a.players.map((p,n)=>{
       const next=b.players[n],copy={...p};
       for(const key of ['x','z','speed','phase','running','jump','contest','actionTime','fallAmount','fallRecover','keeperReach','keeperDive']){
         if(Number.isFinite(p[key])&&Number.isFinite(next[key]))copy[key]=p[key]+(next[key]-p[key])*t;
       }
-      const delta=Math.atan2(Math.sin(next.angle-p.angle),Math.cos(next.angle-p.angle));copy.angle=p.angle+delta*t;
+      const delta=angleDelta(next.angle, p.angle);copy.angle=p.angle+delta*t;
       return copy;
     })};
-    for(const key of ['x','y','z'])mixed.ball[key]=a.ball[key]+(b.ball[key]-a.ball[key])*t;
     return this.view(mixed,live,clip);
   }
   view(frame,live,clip){

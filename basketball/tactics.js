@@ -1,9 +1,9 @@
+import { clamp, angleDelta, damp, trackSpeed } from '../src/math.js';
 // Each player maintains an independent intention. The team shape is a guide,
 // not a fixed set of targets; on-ball pressure, cuts, help defense and spacing
 // all change where players try to move.
 import { COURT } from './court.js';
 
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const SPOTS = [
   {depth: 7.9, z: 0}, {depth: 6.5, z: -5.0},
@@ -273,12 +273,9 @@ export function updateMovement(match, dt) {
   for(const p of match.players) {
     // Use final displacement rather than requested speed to animate the feet.
     // Collision correction is generally small; apply a smoothed speed cap.
-    const prevSpeed = p.speed || 0;
-    p.speed = Math.min(3.8, Math.hypot(p.vx,p.vz));
     // Smoothed acceleration and turn rate drive the body's lean and bank in
     // the renderer, so starts, stops and cuts visibly shift the torso.
-    const rawAccel = dt > 0 ? (p.speed - prevSpeed) / dt : 0;
-    p.accel = (p.accel || 0) + (clamp(rawAccel, -9, 9) - (p.accel || 0)) * (1 - Math.exp(-dt * 6));
+    trackSpeed(p, Math.min(3.8, Math.hypot(p.vx,p.vz)), dt);
     p.turnRate = 0;
     // The pass/shot gathering animation owns the facing angle until release.
     // Otherwise running steering would turn the thrower away from the receiver.
@@ -286,9 +283,7 @@ export function updateMovement(match, dt) {
       p.throwTime=Math.max(0,p.throwTime-dt);
       p.heading=p.throwHeading;
     } else if(p.speed>.12) {
-      const direction=Math.atan2(p.vx,p.vz);
-      const delta=Math.atan2(Math.sin(direction-(p.heading??0)),Math.cos(direction-(p.heading??0)));
-      const applied = delta*(1-Math.exp(-dt*7));
+      const applied=angleDelta(Math.atan2(p.vx,p.vz), p.heading??0)*damp(dt, 7);
       p.heading=(p.heading??0)+applied;
       if (dt > 0) p.turnRate = clamp(applied / dt, -4, 4);
     }

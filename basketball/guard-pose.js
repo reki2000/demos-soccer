@@ -1,6 +1,6 @@
+import { clamp } from '../src/math.js';
 // Guard poses are derived from the same tactical roles as movement.
 // Returned angles are renderer-independent so role transitions can be tested.
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export function guardPose(match, player) {

@@ -1,11 +1,11 @@
-const smooth = n => { const t = Math.max(0, Math.min(1, n)); return t * t * (3 - 2 * t); };
+import { smoothstep } from '../src/math.js';
 
 export function guardShuffle(player, heading) {
   const vx = player.vx || 0, vz = player.vz || 0;
   const lateral = vx * Math.cos(heading) - vz * Math.sin(heading);
   const speed = Math.hypot(vx, vz);
   const share = Math.abs(lateral) / Math.max(speed, .01);
-  return { lateral, amount: smooth((share - .35) / .55) * smooth((Math.abs(lateral) - .12) / .60) };
+  return { lateral, amount: smoothstep((share - .35) / .55) * smoothstep((Math.abs(lateral) - .12) / .60) };
 }
 
 // Defenders square up for lateral steps and turn to run when chasing.

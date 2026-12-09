@@ -1,9 +1,10 @@
+import { clamp } from './math.js';
 import * as THREE from 'three';
 import { strideFrequency } from './gait.js';
 import { createPlayer, posePlayer, disposePlayer } from './player.js';
 import { getPlayerProfile } from './roster.js';
+import { disposeObject } from './scene-kit.js';
 
-const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const mat = (color, options = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, flatShading: true, ...options });
 function box(parent, w, h, d, material, x, y, z) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
@@ -164,6 +165,6 @@ export function updateSidelines(sidelines, match, dt, playing) {
 
 export function disposeSidelines(sidelines) {
   sidelines.actors.forEach(actor => disposePlayer(actor.model));
-  sidelines.furniture.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+  disposeObject(sidelines.furniture);
   sidelines.group.removeFromParent();
 }

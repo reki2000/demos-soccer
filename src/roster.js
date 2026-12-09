@@ -1,4 +1,5 @@
-import { faceFor, COUNTRY_FACE_POOLS } from './face.js';
+import { faceFor, COUNTRY_FACE_POOLS, HAIRSTYLES } from './face.js';
+import { lcg, fnv1a } from './seeded.js';
 
 // Fictional squads; stable identities survive match resets and formation changes.
 const names = {
@@ -28,15 +29,12 @@ const skinTones = [0xf0c6a1,0xe1b18d,0xc9946d,0xb47c53,0x996341,0x7c4f33,0x603d2
 // Players are in their 20s-30s: no grey or silver hair (referees are
 // the exception and get grey hair explicitly in sidelines.js).
 const hairColors = [0x211e1a,0x39291e,0x65452b,0x9b7449,0xc2a56b,0x7a2e1d];
-const hairstyles = ['short','buzz','mash','sidepart','centerpart','slickback','wavy','curly','ponytail','long','afro'];
 const cache = new Map();
 
 export function getPlayerProfile(country, slot) {
   const key = `${country}:${slot}`;
   if (cache.has(key)) return cache.get(key);
-  let seed = 2166136261;
-  for (const ch of key) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619) >>> 0;
-  const random = () => { seed = (Math.imul(seed,1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const random = lcg(fnv1a(key));
   const pool = names[country] ?? names.japan;
   const name = slot < pool.length ? pool[slot] : `${pool[slot % 11].split(' ')[0]} ${pool[(slot + 4) % 11].split(' ').slice(1).join(' ')}`;
   const jaPool = namesJa[country] ?? namesJa.japan;
@@ -51,16 +49,14 @@ export function getPlayerProfile(country, slot) {
     foot: random() < .24 ? '左' : '右',
     skin: skinTones[Math.floor(random() * skinTones.length)],
     hairColor: hairColors[Math.floor(random() * hairColors.length)],
-    hairstyle: hairstyles[Math.floor(random() * hairstyles.length)],
+    hairstyle: HAIRSTYLES[Math.floor(random() * HAIRSTYLES.length)],
     pace: .92 + random() * .16,
     strength: Math.round(60 + (build - .9) * 100),
   };
   // Face with regional character (eye/brow shapes, iris colour, nose and
   // lip proportions, coherent skin tone), derived from a separate seed so
   // the traits above stay exactly as they were.
-  let faceSeed = 2166136261;
-  for (const ch of `${key}:face`) faceSeed = Math.imul(faceSeed ^ ch.charCodeAt(0), 16777619) >>> 0;
-  profile.face = faceFor(COUNTRY_FACE_POOLS[country] ?? COUNTRY_FACE_POOLS.japan, faceSeed);
+  profile.face = faceFor(COUNTRY_FACE_POOLS[country] ?? COUNTRY_FACE_POOLS.japan, fnv1a(`${key}:face`));
   profile.skin = profile.face.skin;
   cache.set(key, profile);
   return profile;

@@ -1,4 +1,4 @@
-import {setupViewControls} from '../src/view-controls.js';
+import {setupViewControls,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,formatClock} from '../src/view-controls.js';
 import { BasketballMatch, SQUADS, COURT, playerDisplayName } from './simulation.js';
 import { ArenaScene } from './scene.js';
 import { ArenaAudio } from './audio.js';
@@ -8,29 +8,15 @@ const $ = id => document.getElementById(id);
 let squads = [SQUADS[0], SQUADS[1]];
 let playing = true, speed = 1, scene = null, last = performance.now(), statsElapsed = 0, toastTimer;
 let match;
-setupViewControls();
 const arenaAudio=new ArenaAudio();
 arenaAudio.voicePreference='male'; // Play-by-play and analyst are two different men.
 arenaAudio.speechRate=2.0; // Faster play-by-play than the 1.43 default; the analyst follows at 85% of this.
 const describePlay=createBasketballCommentary();
 let eventSeq=0, holdCallUntil=0;
+const TITLES={dunk:'DUNK ATTEMPT',fulltime:'FULL TIME',foul:'PERSONAL FOUL',freeThrowStart:'FREE THROWS',
+  freeThrowAttempt:'AT THE LINE',freeThrowMade:'FREE THROW GOOD',freeThrowMissed:'FREE THROW MISSED',violation:'SHOT CLOCK',
+  steal:'STEAL!',rebound:'REBOUND',shot:'SHOT ATTEMPT',feint:'CROSSOVER!',pass:'PASS'};
 const ANALYSIS_TYPES=['score','dunk','shot','miss','rebound','steal','foul','feint','freeThrowMade','pass'];
-const captions = {
-  pass: 'パスがつながる。オフェンスが展開する。',
-  shot: 'リングへ放った！ シュートの行方は…',
-  miss: 'シュートは外れた。リバウンド争い！',
-  rebound: 'リバウンドを確保。次の攻撃へ。',
-  steal: 'ボールを奪った！ 素早い切り替え。',
-  violation: '24秒バイオレーション。攻守交代。',
-  quarter: 'クォーター終了。次のピリオドへ。',
-  inbound: 'インバウンド。プレー再開。',
-  fulltime: 'ゲーム終了。両チームのスコアが確定した。',
-  foul: 'ディフェンスのファウル。笛が鳴りました。',
-  freeThrowStart: 'フリースロー。プレーヤーがラインに立ちます。',
-  freeThrowAttempt: 'フリースローのボールが放たれた。',
-  freeThrowMade: 'フリースロー成功！ 1点追加。',
-  freeThrowMissed: 'フリースロー失敗。',
-};
 function displayEvent(type, info) {
   const major = ['score','quarter','fulltime','violation','foul','freeThrowStart','freeThrowMade','freeThrowMissed'].includes(type);
   // Keep a decisive caption readable even when the simulation immediately
@@ -42,19 +28,8 @@ function displayEvent(type, info) {
   const seq=++eventSeq;
   if(major)holdCallUntil=performance.now()+2200;
   const title=type==='score'?(info.dunk?'SLAM DUNK!':info.points===3?'THREE POINTS!':'TWO POINTS!')
-    : type === 'dunk' ? 'DUNK ATTEMPT'
-    : type === 'fulltime' ? 'FULL TIME'
-    : type === 'quarter' ? 'END OF Q' + info.completed
-    : type === 'foul' ? 'PERSONAL FOUL'
-    : type === 'freeThrowStart' ? 'FREE THROWS'
-    : type === 'freeThrowAttempt' ? 'AT THE LINE'
-    : type === 'freeThrowMade' ? 'FREE THROW GOOD'
-    : type === 'freeThrowMissed' ? 'FREE THROW MISSED'
-    : type === 'violation' ? 'SHOT CLOCK'
-    : type === 'steal' ? 'STEAL!' : type === 'rebound' ? 'REBOUND' : type === 'shot' ? 'SHOT ATTEMPT'
-    : type === 'feint' ? 'CROSSOVER!'
-    : type === 'pass' ? 'PASS' : 'PLAY ON';
-  const narration=describePlay(type,info,match,squads)||captions[type]||'';
+    : type==='quarter' ? 'END OF Q'+info.completed : TITLES[type] ?? 'PLAY ON';
+  const narration=describePlay(type,info,match,squads);
   let description=narration;
   if (type === 'score') {
     const player = match.players[info.player];
@@ -74,7 +49,7 @@ function displayEvent(type, info) {
       ' · ' + match.score.join(' : ');
   }
   $('commentary').textContent=narration;
-  arenaAudio.onEvent(type,{...info,commentary:narration},squads);
+  arenaAudio.onEvent(type,{...info,commentary:narration});
   // Analyst follow-up: a few seconds later the second voice explains the
   // meaning of the play and the background behind it, unless a newer play
   // has already taken the microphone.
@@ -104,8 +79,7 @@ match = new BasketballMatch(displayEvent);
 function setPlaying(value) {
   playing = value;
   arenaAudio.setPlaying(value);
-  $('play').textContent = value ? 'Ⅱ' : '▶';
-  $('play').setAttribute('aria-label', value ? '一時停止' : '再生');
+  setPlayButton(value);
   $('live-label').textContent = match.ended ? 'FINAL SCORE' : value ? 'LIVE GAME' : 'PAUSED';
 }
 function restart() {
@@ -120,29 +94,11 @@ function restart() {
   $('commentary').textContent = 'ティップオフ！ ボールがコートを動き始める。';
   updateUI();
 }
-for (const side of ['home', 'away']) {
-  const select = $(side + '-select');
-  for (const item of SQUADS) {
-    const option = document.createElement('option');
-    option.value = item.id;
-    option.textContent = item.name;
-    select.add(option);
-  }
-}
-$('home-select').value = squads[0].id;
-$('away-select').value = squads[1].id;
-function refreshSquads(changed) {
-  const index = changed === 'home' ? 0 : 1, other = 1 - index;
-  const selected = SQUADS.find(s => s.id === $(changed + '-select').value);
-  if (selected.id === squads[other].id) {
-    squads[other] = squads[index];
-    $((index === 0 ? 'away' : 'home') + '-select').value = squads[other].id;
-  }
-  squads[index] = selected;
+bindTeamSelects(SQUADS, squads, item => item.name, () => {
   updateSquadLabels();
   restart();
   scene?.setSquads(squads);
-}
+});
 function updateSquadLabels() {
   for (let i = 0; i < 2; i++) {
     const side = i === 0 ? 'home' : 'away';
@@ -152,101 +108,44 @@ function updateSquadLabels() {
       '#' + squads[i].color.toString(16).padStart(6,'0');
   }
 }
-$('home-select').addEventListener('change', () => refreshSquads('home'));
-$('away-select').addEventListener('change', () => refreshSquads('away'));
 $('style-select').addEventListener('change', e => match.settings.style = e.target.value);
-$('play').addEventListener('click', () => {
+bindPlayback(() => {
   if (match.ended) restart();
   else setPlaying(!playing);
-});
-$('reset').addEventListener('click', restart);
-$('new-match').addEventListener('click', restart);
-document.addEventListener('keydown', e => {
-  if (e.code !== 'Space' || ['INPUT','TEXTAREA','SELECT','BUTTON','SUMMARY'].includes(document.activeElement?.tagName)) return;
-  e.preventDefault();
-  if (match.ended) restart(); else setPlaying(!playing);
-});
-document.querySelectorAll('[data-speed]').forEach(button => button.addEventListener('click', () => {
-  speed = Number(button.dataset.speed);
-  arenaAudio.setSpeed(speed);
-  document.querySelectorAll('[data-speed]').forEach(other => other.classList.toggle('active', other === button));
-}));
+}, restart);
 const cameraHints = {
   broadcast: ['BROADCAST CAMERA','コート全体を捉えた中継アングル。'],
   follow: ['BALL FOLLOW','ボールの動きに合わせてカメラが追従。'],
   tactical: ['TACTICAL OVERHEAD','選手配置を上空から確認。'],
   free: ['FREE CAMERA','ドラッグで回転、ホイールでズーム。'],
 };
-document.querySelectorAll('[data-camera]').forEach(button => button.addEventListener('click', () => {
-  const mode = button.dataset.camera;
-  scene?.setCamera(mode);
-  document.querySelectorAll('[data-camera]').forEach(other => other.classList.toggle('active', other === button));
-  $('camera-label').textContent = cameraHints[mode][0];
-  $('camera-help').textContent = cameraHints[mode][1];
-}));
-async function toggleFullscreen() {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await $('viewport').requestFullscreen();
-  } catch {
-    displayEvent('fullscreen', {});
-  }
-}
-$('fullscreen').addEventListener('click',toggleFullscreen);
-$('fullscreen-inview').addEventListener('click',toggleFullscreen);
-function refreshAudioButtons() {
-  const crowd=arenaAudio.crowdEnabled,voice=arenaAudio.commentaryEnabled;
-  $('crowd-toggle').setAttribute('aria-pressed',String(crowd));
-  $('voice-toggle').setAttribute('aria-pressed',String(voice));
-  $('crowd-toggle').textContent='観客音 '+(crowd?'ON':'OFF');
-  $('voice-toggle').textContent='実況音声 '+(voice?'ON':'OFF');
-  const title=crowd&&voice?'♪ 音声テスト':'♪ 音声を開始';
-  $('audio-enable-inview').textContent=title;
-  $('voice-toggle').textContent='実況 '+(voice?'ON':'OFF');
-  $('crowd-toggle').textContent='効果音 '+(crowd?'ON':'OFF');
-}
-arenaAudio.onStatus=({channel,message,state})=>{
-  const status=$('audio-status');
-  status.textContent=message;
-  status.dataset.state=state;
-  refreshAudioButtons();
-};
-async function enableAudio() {
-  // Speech must be called synchronously from the click, not after await.
-  const supported=arenaAudio.setCommentary(true);
-  if(supported)arenaAudio.testSpeech();
-  const crowdReady=await arenaAudio.setCrowd(true);
-  arenaAudio.setPlaying(playing);
-  refreshAudioButtons();
-  if(!crowdReady && supported) {
-    $('audio-status').textContent='実況音声を有効にしました。観客音はブラウザの音声設定を確認してください。';
-  } else if(!supported && crowdReady) {
-    $('audio-status').textContent='観客音を有効にしました。実況には端末の日本語読み上げ機能が必要です。';
-  }
-}
-$('audio-enable-inview').addEventListener('click',enableAudio);
-$('crowd-toggle').addEventListener('click',async()=>{
-  const enabled=!arenaAudio.crowdEnabled;
-  await arenaAudio.setCrowd(enabled);
-  arenaAudio.setPlaying(playing);
-  refreshAudioButtons();
+setupViewControls({
+  camera: mode => {
+    scene?.setCamera(mode);
+    $('camera-label').textContent = cameraHints[mode][0];
+    $('camera-help').textContent = cameraHints[mode][1];
+  },
+  speed: value => {
+    speed = Number(value);
+    arenaAudio.setSpeed(speed);
+  },
 });
-$('voice-toggle').addEventListener('click',()=>{
-  const enabled=!arenaAudio.commentaryEnabled;
-  const supported=arenaAudio.setCommentary(enabled);
-  if(enabled&&supported)arenaAudio.testSpeech();
-  refreshAudioButtons();
+bindFullscreen(() => displayEvent('fullscreen', {}));
+bindAudioButtons(arenaAudio, () => playing, {
+  startLabel: '♪ 音声を開始',
+  onEnabled(supported, crowdReady) {
+    if(!crowdReady && supported) {
+      $('audio-status').textContent='実況音声を有効にしました。観客音はブラウザの音声設定を確認してください。';
+    } else if(!supported && crowdReady) {
+      $('audio-status').textContent='観客音を有効にしました。実況には端末の日本語読み上げ機能が必要です。';
+    }
+  },
 });
-refreshAudioButtons();
 
 
-function formatClock(time) {
-  const t = Math.max(0, Math.ceil(time));
-  return String(Math.floor(t / 60)).padStart(2,'0') + ':' + String(t % 60).padStart(2,'0');
-}
 function updateUI() {
   $('period').textContent = match.ended ? 'FT' : 'Q' + match.quarter;
-  $('match-time').textContent = formatClock(match.clock);
+  $('match-time').textContent = formatClock(Math.max(0, Math.ceil(match.clock)));
   $('shot-clock').textContent = match.freeThrows ? 'FT' : String(Math.ceil(match.shotClock)).padStart(2,'0');
   $('shot-clock').classList.toggle('urgent', match.shotClock <= 5);
   for (let i = 0; i < 2; i++) {

@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {HAIRSTYLES} from '../src/face.js';
 import {BasketballMatch} from '../basketball/simulation.js';
 import {jumpHeight,runningBodyPose,startJump,advanceJumps} from '../basketball/athletic-motion.js';
 import {runningLegPose} from '../basketball/leg-gait.js';
 import {sidelineLayout} from '../basketball/sideline.js';
-import {ArenaAudio,commentaryLine,crowdReaction} from '../basketball/audio.js';
+import {ArenaAudio,crowdReaction} from '../basketball/audio.js';
 
 test('running raises the entire body and swings one foot into a lifted recovery',()=>{
   const still=runningBodyPose(.6,0),running=runningBodyPose(.6,3);
@@ -56,13 +57,9 @@ test('arena contains benches, substitutes, coaches and three distinct referees',
   assert.ok(layout.referees.every(x=>Math.abs(x.x)<13 && Math.abs(x.z)<7.5));
 });
 
-test('crowd intensity responds to scores and Japanese lines summarize key plays',()=>{
+test('crowd intensity responds to scores',()=>{
   assert.ok(crowdReaction('score')>crowdReaction('steal'));
   assert.ok(crowdReaction('steal')>crowdReaction('pass'));
-  const msg=commentaryLine('score',{team:0,points:3},[{code:'TKY'},{code:'OSK'}]);
-  assert.match(msg,/TKY/);
-  assert.match(msg,/スリー/);
-  assert.match(commentaryLine('foul',{team:1},[{code:'TKY'},{code:'OSK'}]),/ファウル/);
 });
 
 test('audio remains off until explicitly enabled and can cancel spoken commentary',()=>{
@@ -74,10 +71,10 @@ test('audio remains off until explicitly enabled and can cancel spoken commentar
   const audio=new ArenaAudio(mock);
   assert.equal(audio.crowdEnabled,false);
   assert.equal(audio.commentaryEnabled,false);
-  audio.onEvent('score',{team:0,points:2},[{code:'TKY'}]);
+  audio.onEvent('score',{team:0,points:2,commentary:'TKY'});
   assert.equal(spoken,'');
   audio.setCommentary(true);
-  audio.onEvent('score',{team:0,points:3},[{code:'TKY'}]);
+  audio.onEvent('score',{team:0,points:3,commentary:'TKY、スリーポイント成功！'});
   assert.match(spoken,/スリー/);
   audio.setCommentary(false);
   assert.ok(cancelled>=1);
@@ -191,9 +188,9 @@ test('basketball default progression is 30 percent faster',()=>{
 });
 
 test('basketball default camera is the ball-follow mode',()=>{
-  const scene=readFileSync(new URL('../basketball/scene.js',import.meta.url),'utf8');
+  const scene=readFileSync(new URL('../src/scene-kit.js',import.meta.url),'utf8');
   const html=readFileSync(new URL('../basketball/index.html',import.meta.url),'utf8');
-  assert.match(scene,/this\.mode = 'follow'/);
+  assert.match(scene,/view\.mode = 'follow'/);
   assert.match(html,/<button data-camera="follow" class="active"/);
   assert.match(html,/id="camera-label">BALL FOLLOW</);
 });
@@ -201,7 +198,8 @@ test('basketball default camera is the ball-follow mode',()=>{
 test('basketball athletes have faces, varied hair and a hip-pivot torso',()=>{
   const scene=readFileSync(new URL('../basketball/scene.js',import.meta.url),'utf8');
   assert.match(scene,/buildImportedHead/);
-  assert.match(scene,/HAIR_STYLES_B = \[[^\]]*'sidepart'[^\]]*'afro'/);
+  assert.match(scene,/HAIRSTYLES\[/);
+  assert.ok(['sidepart','afro'].every(style=>HAIRSTYLES.includes(style)));
   assert.match(scene,/torso\.position\.y = \.99/);
   assert.match(scene,/\.99\+\(guard\?/);
 });

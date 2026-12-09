@@ -1,26 +1,13 @@
+import { clamp, smoothstep as smooth } from '../src/math.js';
+import { solveLeg } from '../src/gait.js';
+export { solveLeg };
 // Knee and ankle angles for an articulated running gait.
 // The hip is at y=.99; the sole is kept close to y=0 during stance.
 export const LEG_LENGTHS = Object.freeze({ upper: .47, lower: .46, hipHeight: .99 });
 
 const TAU = Math.PI * 2;
 const SHUFFLE_TEMPO = 1.5;
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const smooth = t => t * t * (3 - 2 * t);
 const cycleAt = phase => ((phase % TAU + TAU) % TAU) / TAU;
-
-// Solve a two-link leg in the forward (Z) / vertical (Y) plane.
-// Positive knee flexion folds the shin backward relative to the thigh.
-export function solveLeg(z, y) {
-  const a = LEG_LENGTHS.upper, b = LEG_LENGTHS.lower;
-  const d = Math.hypot(z, y);
-  const reach = a + b - .001;
-  const scale = Math.min(1, reach / Math.max(d, .001));
-  const rz = z * scale, ry = y * scale;
-  const cosine = clamp((rz * rz + ry * ry - a * a - b * b) / (2 * a * b), -1, 1);
-  const kneeX = Math.acos(cosine);
-  const hipX = Math.atan2(-rz, -ry) - Math.atan2(b * Math.sin(kneeX), a + b * Math.cos(kneeX));
-  return {hipX, kneeX, ankleX: -hipX - kneeX};
-}
 
 export function runningLegPose(phase, speed, isGuard, side, spread = 0, accel=0, turnRate=0, shuffle) {
   const pace = clamp(speed / 2.1, 0, 1);
