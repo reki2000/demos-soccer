@@ -1,5 +1,5 @@
+import { clamp } from '../src/math.js';
 // Independent movement profiles shared by player animation and tests.
-const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 export function jumpHeight(player) {
   const jump=player.jump;
   if(!jump || jump.elapsed>=jump.duration || jump.elapsed<0)return 0;

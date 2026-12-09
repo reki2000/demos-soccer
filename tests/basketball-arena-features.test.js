@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {HAIRSTYLES} from '../src/face.js';
 import {BasketballMatch} from '../basketball/simulation.js';
 import {jumpHeight,runningBodyPose,startJump,advanceJumps} from '../basketball/athletic-motion.js';
 import {runningLegPose} from '../basketball/leg-gait.js';
@@ -201,7 +202,8 @@ test('basketball default camera is the ball-follow mode',()=>{
 test('basketball athletes have faces, varied hair and a hip-pivot torso',()=>{
   const scene=readFileSync(new URL('../basketball/scene.js',import.meta.url),'utf8');
   assert.match(scene,/buildImportedHead/);
-  assert.match(scene,/HAIR_STYLES_B = \[[^\]]*'sidepart'[^\]]*'afro'/);
+  assert.match(scene,/HAIRSTYLES\[/);
+  assert.ok(['sidepart','afro'].every(style=>HAIRSTYLES.includes(style)));
   assert.match(scene,/torso\.position\.y = \.99/);
   assert.match(scene,/\.99\+\(guard\?/);
 });

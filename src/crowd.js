@@ -1,10 +1,10 @@
 import * as THREE from 'three';
+import { lcg } from './seeded.js';
 
 export function createCrowd(teams) {
   const group = new THREE.Group();
   const people = [];
-  let seed = 1931;
-  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const random = lcg(1931);
   // Seated supporters occupy rows with gaps for the stair aisles.
   for (const side of [-1, 1]) {
     for (let row = 0; row < 12; row++) {

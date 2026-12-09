@@ -1,3 +1,4 @@
+import { clamp } from '../src/math.js';
 import { updateMovement, resetIntent, chooseReceiver } from './tactics.js';
 
 import { COURT } from './court.js';
@@ -30,7 +31,6 @@ export function playerDisplayName(squad, slot) {
   const roman = squad.names?.[slot] ?? '';
   return ja ? `${ja} / ${roman}` : roman;
 }
-const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // Sorts candidates by XZ distance to a point (stable: ties keep array order).
 const byDistance = (players, point) => players.sort((a, b) => dist(a, point) - dist(b, point));

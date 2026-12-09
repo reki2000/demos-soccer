@@ -1,12 +1,12 @@
 import * as THREE from 'three';
+import {lcg} from '../src/seeded.js';
 
 // Static vertex colours let clothing, hair and faces share one draw call.
 // Keep the former crowd's budget of 400 twenty-triangle silhouettes.
 export function createArenaCrowd() {
   const vertices=[], colors=[], indices=[];
   const colour=new THREE.Color();
-  let seed=795;
-  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const rand=lcg(795);
   const shirts=[0xc58b64,0x627c88,0x8a555c,0x829877,0xcebea6,0x43516c];
   const skin=[0xc69572,0xd9b094,0xad795e,0x8e624f];
   const hair=[0x372e2b,0x574339,0x595554,0x886547];

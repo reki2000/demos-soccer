@@ -1,13 +1,13 @@
+import { clamp, smoothstep } from './math.js';
 import { aimLimb } from './limb-ik.js';
 import {keeperShape,keeperArmScale} from './keeper.js';
 import * as THREE from 'three';
 import { getPlayerProfile } from './roster.js';
 import { gaitPose, bodyLean, strideTempo } from './gait.js';
 import { buildImportedHead } from './face.js';
+import { fnv1a } from './seeded.js';
 
 const material = color => new THREE.MeshStandardMaterial({ color, roughness: .85, flatShading: true });
-const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-const smooth = n => { const t = clamp(n, 0, 1); return t * t * (3 - 2 * t); };
 const THIGH = .46;
 const SHIN = .47;
 const HIP_HEIGHT = 1.02;
@@ -45,11 +45,9 @@ function shapedSegment(parent, rings, depth, mat) {
 // and the hairstyle picks one of the model's hair variants. A stable
 // per-player seed keeps each face's jitter identical across rebuilds.
 function addHead(head, profile) {
-  let seed = 2166136261;
-  for (const ch of profile.name ?? '') seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619) >>> 0;
   buildImportedHead(head, material, {
     face: profile.face, skinTone: profile.skin, hairColor: profile.hairColor,
-    hairstyle: profile.hairstyle, seed, f: 1,
+    hairstyle: profile.hairstyle, seed: fnv1a(profile.name ?? ''), f: 1,
   });
 }
 
@@ -146,8 +144,8 @@ function poseKickLegs(model, p, side, progress, weight) {
   const plantAhead = .13 * heightScale;
   const plantX = (release?.x ?? p.x) + cos * plantAcross + sin * plantAhead;
   const plantZ = (release?.z ?? p.z) - sin * plantAcross + cos * plantAhead;
-  const plant = 1 - smooth((progress - .30) / .47);
-  const swing = smooth(progress / .38);
+  const plant = 1 - smoothstep((progress - .30) / .47);
+  const swing = smoothstep(progress / .38);
   const strike = legs[side === 1 ? 1 : 0];
   const support = legs[side === 1 ? 0 : 1];
 
@@ -191,7 +189,7 @@ export function posePlayer(model, p, ball, flight) {
   const chestTrap = p.action === 'chest' ? absorb : 0;
   const footTrap = ['foot', 'cushion'].includes(p.action) ? absorb : 0;
   const header = p.action === 'header' ? absorb : 0;
-  const kick = p.action === 'kick' ? 1 - smooth((actionProgress - .46) / .54) : 0;
+  const kick = p.action === 'kick' ? 1 - smoothstep((actionProgress - .46) / .54) : 0;
   const kickSide = (p.profile ?? model.profile).foot === '左' ? -1 : 1;
   const stumble = p.action === 'stumble' ? absorb : 0;
   // Lower the hips in a run; two small vertical oscillations per complete stride.

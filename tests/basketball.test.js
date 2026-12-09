@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BasketballMatch, COURT, SQUADS, playerDisplayName } from '../basketball/simulation.js';
 import { resetIntent } from '../basketball/tactics.js';
+import { lcg } from '../src/seeded.js';
 
 test('basketball fixture starts with ten players and a 24-second possession', () => {
   const game = new BasketballMatch();
@@ -205,9 +206,7 @@ test('team fouls reset each quarter while player foul totals persist', () => {
 
 
 test('off-ball players make distinct individual decisions and avoid stacking up', () => {
-  let state = 0x836281;
-  const random = () => {state = (Math.imul(state,1664525)+1013904223)>>>0; return state/4294967296;};
-  const game = new BasketballMatch(()=>{},random);
+  const game = new BasketballMatch(()=>{},lcg(0x836281));
   game.possessionAge = 6;
   const seen = new Set();
   const trajectories = game.players.map(()=>[]);

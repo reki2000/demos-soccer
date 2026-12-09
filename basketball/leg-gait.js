@@ -1,10 +1,10 @@
+import { clamp } from '../src/math.js';
 // Knee and ankle angles for an articulated running gait.
 // The hip is at y=.99; the sole is kept close to y=0 during stance.
 export const LEG_LENGTHS = Object.freeze({ upper: .47, lower: .46, hipHeight: .99 });
 
 const TAU = Math.PI * 2;
 const SHUFFLE_TEMPO = 1.5;
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const smooth = t => t * t * (3 - 2 * t);
 const cycleAt = phase => ((phase % TAU + TAU) % TAU) / TAU;
 

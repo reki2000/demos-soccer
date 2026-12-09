@@ -1,3 +1,4 @@
+import { angleDelta } from '../src/math.js';
 import {aimLimb} from '../src/limb-ik.js';
 import {createArenaCrowd} from './stands.js';
 import * as THREE from 'three';
@@ -10,7 +11,8 @@ import {shadowAppearance} from './shadows.js';
 import { runningLegPose } from './leg-gait.js';
 import {jumpHeight,runningBodyPose} from './athletic-motion.js';
 import {makeSidelines} from './sideline.js';
-import {buildImportedHead, faceFor, SQUAD_FACE_POOLS} from '../src/face.js';
+import {buildImportedHead, faceFor, SQUAD_FACE_POOLS, HAIRSTYLES} from '../src/face.js';
+import {lcg} from '../src/seeded.js';
 import {BALL_RADIUS,PASS_GATHER,PASS_CATCH,SHOT_GATHER,blend as ease} from './ball-motion.js';
 
 const material = (color, roughness = .8) => new THREE.MeshStandardMaterial({color, roughness, flatShading: true});
@@ -48,8 +50,7 @@ function woodTexture() {
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#bf8c58';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  let seed = 1249;
-  const rand = () => {seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296};
+  const rand = lcg(1249);
   for (let y = 0; y < 512; y += 5) {
     for (let x = -75; x < 1024; x += 75) {
       const left = x + (Math.floor(y / 5) % 3) * 25;
@@ -71,7 +72,6 @@ function woodTexture() {
   texture.anisotropy = 8;
   return texture;
 }
-const HAIR_STYLES_B = ['short','buzz','mash','sidepart','centerpart','slickback','wavy','curly','ponytail','long','afro'];
 const hairColorsB = [0x1b2026, 0x3b2d22, 0x775139, 0x9b7449, 0x7a2e1d]; // athletes are in their 20s-30s: no grey hair
 // Face types (eye/brow shapes, iris, nose/lips, skin) and hairstyles come
 // from the shared face.js system, same as the soccer squads.
@@ -121,7 +121,7 @@ export function createAthlete(player, team) {
   // Imported CC0 head (shared with soccer), morphed by face type.
   buildImportedHead(head, material, {
     face, skinTone: face.skin, hairColor,
-    hairstyle: HAIR_STYLES_B[(player.id * 7 + player.slot * 3) % HAIR_STYLES_B.length],
+    hairstyle: HAIRSTYLES[(player.id * 7 + player.slot * 3) % HAIRSTYLES.length],
     seed: faceSeed, f: 1.02, seat: -.25,
   });
   const legs = [], arms = [];
@@ -391,11 +391,11 @@ export class ArenaScene {
       // Offense continues to face its movement direction.
       if((!guard && p.team===this.match.possession && Number.isFinite(p.heading)) || motion.runFacing) {
         const facing=motion.runFacing?Math.atan2(p.vx,p.vz):p.heading;
-        const turn=Math.atan2(Math.sin(facing-model.group.rotation.y),Math.cos(facing-model.group.rotation.y));
+        const turn=angleDelta(facing, model.group.rotation.y);
         model.group.rotation.y+=turn*(1-Math.exp(-dt*24));
       } else {
         const facing=guard?.faceAngle ?? (p.speed>.1?Math.atan2(p.vx,p.vz):model.group.rotation.y);
-        const turn=Math.atan2(Math.sin(facing-model.group.rotation.y),Math.cos(facing-model.group.rotation.y));
+        const turn=angleDelta(facing, model.group.rotation.y);
         model.group.rotation.y+=turn*(1-Math.exp(-dt*(guard?5.5:6)));
       }
       const dx=this.match.ball.x-p.x, dz=this.match.ball.z-p.z;

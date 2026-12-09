@@ -1,13 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Match, formations } from '../src/simulation.js';
+import { lcg as seededRandom } from '../src/seeded.js';
 
-function seededRandom(seed) {
-  return () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-}
 
 function shotAtEnd(match, z = 0) {
   const dir = match.direction(0);

@@ -1,9 +1,10 @@
+import { clamp, smoothstep, angleDelta } from './math.js';
 import {gloveReach} from './keeper.js';
 import { strideFrequency,strideTempo } from './gait.js';
 
 function receivingAngle(vx, vz, direction, opening) {
   const source=Math.atan2(-vx,-vz), exit=Math.atan2(direction,0);
-  return source+Math.atan2(Math.sin(exit-source),Math.cos(exit-source))*opening;
+  return source+angleDelta(exit, source)*opening;
 }
 
 export const countries = [
@@ -16,7 +17,6 @@ export const countries = [
  {id:'spain',name:'スペイン',english:'SPAIN',code:'ESP',flag:'🇪🇸',shirt:0xb52c37,shorts:0x233464},
  {id:'portugal',name:'ポルトガル',english:'PORTUGAL',code:'POR',flag:'🇵🇹',shirt:0xb63737,shorts:0x29634c}
 ];
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const formations={
  '4-3-3':[[-49,0],[-32,-24],[-34,-8],[-34,8],[-32,24],[-12,-18],[-17,0],[-12,18],[10,-24],[16,0],[10,24]],
  '4-4-2':[[-49,0],[-32,-24],[-34,-8],[-34,8],[-32,24],[-10,-25],[-14,-8],[-14,8],[-10,25],[14,-11],[14,11]],
@@ -225,12 +225,11 @@ export class Match {
   }
 
   updateFalls(dt) {
-    const smooth = n => { const x = clamp(n, 0, 1); return x * x * (3 - 2 * x); };
     for (const p of this.players) {
       if (!p.fall) continue;
       p.fall.elapsed += dt;
       const t = p.fall.elapsed;
-      p.fallAmount = t < .55 ? smooth(t / .55) : t < 1.8 ? 1 : 1 - smooth((t - 1.8) / 1.4);
+      p.fallAmount = t < .55 ? smoothstep(t / .55) : t < 1.8 ? 1 : 1 - smoothstep((t - 1.8) / 1.4);
       p.fallRecover = clamp((t - 1.8) / 1.4, 0, 1);
       p.speed = p.running = 0;
       if (t >= 3.2) {
@@ -652,7 +651,7 @@ export class Match {
       p.turnRate = 0;
       if (actualSpeed > .2 && !p.contest && this.control?.player!==p.id) {
         const angle = Math.atan2(p.vx, p.vz);
-        const delta = Math.atan2(Math.sin(angle - p.angle), Math.cos(angle - p.angle));
+        const delta = angleDelta(angle, p.angle);
         const turn = delta * (1 - Math.exp(-dt * 8));
         p.angle += turn;
         p.turnRate = turn / dt;
@@ -662,14 +661,14 @@ export class Match {
       if(preparing || this.control?.player===p.id){
         const facing=preparing ? receivingAngle(incoming.tx-incoming.x,incoming.tz-incoming.z,this.direction(p.team),.46)
           : this.control.facing;
-        const turn=Math.atan2(Math.sin(facing-p.angle),Math.cos(facing-p.angle));
+        const turn=angleDelta(facing, p.angle);
         p.angle+=turn*(1-Math.exp(-dt*10));
       }
       if (p.slot === 0) {
         // Keep the chest facing play even while the keeper retreats or shuffles sideways.
         const facing = p === this.owner ? Math.atan2(this.direction(p.team), 0)
           : Math.atan2(this.ball.x - p.x, this.ball.z - p.z);
-        const delta = Math.atan2(Math.sin(facing - p.angle), Math.cos(facing - p.angle));
+        const delta = angleDelta(facing, p.angle);
         p.angle += delta * (1 - Math.exp(-dt * 12));
       }
       p.phase += dt * Math.PI * 2 * strideFrequency(actualSpeed)*strideTempo(p);

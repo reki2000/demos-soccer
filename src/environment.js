@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lcg } from './seeded.js';
 
 export const WEATHER = {
   sunny: { label: '晴れ', sky: 0x99c6df, fog: 0xaac8d4, sun: 3.1, ambient: 2.3, exposure: 1.1, far: 650 },
@@ -18,8 +19,7 @@ export function createSurfaceTextures(renderer) {
     const ctx = canvas.getContext('2d');
     const base = { grass:'#b1c092', concrete:'#bbb9b2', roof:'#b3bbc0', seats:'#cecfca', windows:'#8297a3', water:'#90b6be' }[kind];
     ctx.fillStyle = base; ctx.fillRect(0,0,256,256);
-    let seed = 701;
-    const random = () => { seed = (Math.imul(seed,1664525)+1013904223)>>>0; return seed/4294967296; };
+    const random = lcg(701);
     for (let i=0;i<(kind==='grass'?15000:7000);i++) {
       const light = random() > .5;
       ctx.fillStyle = light ? `rgba(255,255,230,${random()*.18})` : `rgba(15,24,16,${random()*.2})`;
@@ -70,7 +70,7 @@ export class StadiumEnvironment {
     }
     this.clouds=new THREE.Group();this.group.add(this.clouds);this.water=null;
     const ground=mesh(this.group,new THREE.PlaneGeometry(1200,1200),material(id==='rio'?0x7a9762:0x65776c),0,-1,0);ground.rotation.x=-Math.PI/2;
-    let seed=231;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+    const random=lcg(231);
     const buildingMat=material(id==='london'?0x9e7764:0xa9b5b9,{map:this.textures.windows,roughness:.68});
     const roofMat=material(0x4c5660,{map:this.textures.roof});
     for(let i=0;i<(id==='rio'?30:100);i++){

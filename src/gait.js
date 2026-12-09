@@ -1,5 +1,4 @@
-const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-const smooth = n => { const t = clamp(n, 0, 1); return t * t * (3 - 2 * t); };
+import { clamp, smoothstep } from './math.js';
 
 // Full left/right stride cycles per second, not steps per second.
 export function strideFrequency(speed) {
@@ -10,7 +9,7 @@ export function strideFrequency(speed) {
 // forward, braking lets it sit back, and turning banks it into the turn
 // (more strongly at speed). Pure and unit-testable; posePlayer applies it.
 export function bodyLean(speed, turnRate = 0, accel = 0) {
-  const run = smooth(speed / .8);
+  const run = smoothstep(speed / .8);
   return {
     pitch: clamp(accel, -7, 7) * .014 * run,
     roll: -clamp(turnRate, -3, 3) * (.012 + Math.min(speed, 6) * .006) * run,
@@ -23,8 +22,8 @@ export function strideTempo(p) {
 }
 
 export function gaitPose(phase, speed, scale = 1, tempo = 1) {
-  const moving = smooth(speed / .8);
-  const sprint = smooth((speed - 1.1) / 3.4);
+  const moving = smoothstep(speed / .8);
+  const sprint = smoothstep((speed - 1.1) / 3.4);
   const duty = .62 - sprint * .29;
   const frequency = strideFrequency(speed)*tempo;
   // Match the backward travel of the planted foot to the body's forward travel.
@@ -42,8 +41,8 @@ export function gaitPose(phase, speed, scale = 1, tempo = 1) {
     let z, y, pitch;
     if (stance) {
       z = reach * (1 - 2 * t);
-      const toeOff = smooth((t - .72) / .28);
-      pitch = (-.12 * (1 - smooth(t / .2)) + .52 * toeOff) * moving;
+      const toeOff = smoothstep((t - .72) / .28);
+      pitch = (-.12 * (1 - smoothstep(t / .2)) + .52 * toeOff) * moving;
       // The ankle rises as the heel lifts, leaving the forefoot on the turf.
       y = .095 + Math.max(0, Math.sin(pitch)) * .19 + Math.max(0, -Math.sin(pitch)) * .065;
     } else {
@@ -51,7 +50,7 @@ export function gaitPose(phase, speed, scale = 1, tempo = 1) {
       // Heel folds behind the knee, swings through, then retracts before touchdown.
       z = u * u * u * -reach + 3 * u * u * t * (-reach - .1 * moving)
         + 3 * u * t * t * (reach + .18 * moving) + t * t * t * reach;
-      pitch = (.52 * (1 - smooth(t)) - .12 * smooth(t) + .32 * Math.sin(t * Math.PI)) * moving;
+      pitch = (.52 * (1 - smoothstep(t)) - .12 * smoothstep(t) + .32 * Math.sin(t * Math.PI)) * moving;
       const clearance = Math.sin(t * Math.PI) * (.12 + .25 * sprint) * moving;
       y = .095 + clearance + Math.max(0, Math.sin(pitch)) * .19 + Math.max(0, -Math.sin(pitch)) * .065;
     }

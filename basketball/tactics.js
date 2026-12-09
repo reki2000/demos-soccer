@@ -1,9 +1,9 @@
+import { clamp, angleDelta } from '../src/math.js';
 // Each player maintains an independent intention. The team shape is a guide,
 // not a fixed set of targets; on-ball pressure, cuts, help defense and spacing
 // all change where players try to move.
 import { COURT } from './court.js';
 
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const SPOTS = [
   {depth: 7.9, z: 0}, {depth: 6.5, z: -5.0},
@@ -287,7 +287,7 @@ export function updateMovement(match, dt) {
       p.heading=p.throwHeading;
     } else if(p.speed>.12) {
       const direction=Math.atan2(p.vx,p.vz);
-      const delta=Math.atan2(Math.sin(direction-(p.heading??0)),Math.cos(direction-(p.heading??0)));
+      const delta=angleDelta(direction, p.heading??0);
       const applied = delta*(1-Math.exp(-dt*7));
       p.heading=(p.heading??0)+applied;
       if (dt > 0) p.turnRate = clamp(applied / dt, -4, 4);
