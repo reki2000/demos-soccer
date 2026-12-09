@@ -1,4 +1,4 @@
-import { announcerName } from './announcer-name.js';
+import { announcerName, createPicker, fillTemplate } from './announcer-name.js';
 import { COMMENTARY_BANK } from './commentary-lines.js';
 import { ANALYSIS_BANK } from './commentary-analysis.js';
 import { playerPosition } from './roster.js';
@@ -25,8 +25,7 @@ export class Commentary {
     this.now = 0;
     this.current = null;
     this.pending = [];
-    this.used = new Map();
-    this.lastOpening = {};
+    this.pick = createPicker(this.random);
     this.lastPossessionTeam = null;
     this.lastCategory = new Map();
     this.nextAmbient = 0;
@@ -34,7 +33,6 @@ export class Commentary {
     this.lastTurnover = -100;
     this.analysisSlot = null;
     this.lastAnalysis = new Map();
-    this.usedAnalysis = new Map();
     this.onCaption(null);
   }
 
@@ -110,18 +108,10 @@ export class Commentary {
   }
 
   show(item) {
-    const history = this.used.get(item.category) ?? [];
     const lines = COMMENTARY_BANK[item.category];
-    // Avoid both recently used complete lines and the same opening on consecutive calls.
-    let available = lines.filter(line => !history.includes(line.id)
-      && Math.floor(Number(line.id.split('-').at(-1)) / 5) !== this.lastOpening?.[item.category]);
-    if (!available.length) available = lines.filter(line => !history.slice(-4).includes(line.id));
-    const line = available[Math.floor(this.random() * available.length)];
-    history.push(line.id);
-    this.used.set(item.category, history.slice(-15));
-    this.lastOpening ??= {};
-    this.lastOpening[item.category] = Math.floor(Number(line.id.split('-').at(-1)) / 5);
-    const text = line.text.replace(/\{(\w+)\}/g, (_, key) => item.context[key] ?? '');
+    // Avoid recently used lines and the same opening (ids come in fives) on consecutive calls.
+    const line = lines[this.pick(item.category, lines.length, i => Math.floor(Number(lines[i].id.split('-').at(-1)) / 5))];
+    const text = fillTemplate(line.text, item.context);
     this.current = { ...item, id: line.id, text, role: 'play', until: this.now + Math.max(3.4, Math.min(7, text.length / 12)) };
     this.lastCategory.set(item.category, this.now);
     this.nextAmbient = this.current.until + .4;
@@ -157,16 +147,11 @@ export class Commentary {
     }
     if (!lines) return false;
     if (this.now - (this.lastAnalysis.get(slot.category) ?? -100) < 18) return false;
-    const history = this.usedAnalysis.get(slot.category) ?? [];
-    let available = lines.map((text, i) => ({ text, i })).filter(({ i }) => !history.includes(i));
-    if (!available.length) available = lines.map((text, i) => ({ text, i }));
-    const pick = available[Math.floor(this.random() * available.length)];
-    history.push(pick.i);
-    this.usedAnalysis.set(slot.category, history.slice(-6));
+    const i = this.pick('analysis:' + lines[0], lines.length);
     this.lastAnalysis.set(slot.category, this.now);
-    const text = pick.text.replace(/\{(\w+)\}/g, (_, key) => slot.context[key] ?? '');
+    const text = fillTemplate(lines[i], slot.context);
     this.current = { category: `analysis:${slot.category}`, context: slot.context, priority: 30,
-      id: `analysis-${slot.category}-${pick.i}`, text, role: 'analysis',
+      id: `analysis-${slot.category}-${i}`, text, role: 'analysis',
       until: this.now + Math.max(3.4, Math.min(8, text.length / 11)) };
     this.nextAmbient = this.current.until + .4;
     this.onCaption({ text, clock: slot.context.clock, category: this.current.category, id: this.current.id, role: 'analysis' });

@@ -1,4 +1,4 @@
-import { announcerName } from '../src/announcer-name.js';
+import { announcerName, createPicker, fillTemplate } from '../src/announcer-name.js';
 // Contextual, non-repeating play calls; rendering and speech use the same line.
 const CALLS={
  pass:[
@@ -176,9 +176,8 @@ const ANALYSIS={
 };
 const POSITIONS=['ポイントガード','シューティングガード','スモールフォワード','パワーフォワード','センター'];
 export function createBasketballCommentary(random=Math.random) {
-  const previous=new Map();
-  const previousAnalysis=new Map();
-  const build=(type,details,match,teams,bank,seen)=>{
+  const pickCall=createPicker(random), pickAnalysis=createPicker(random);
+  const build=(type,details,match,teams,bank,pick)=>{
     let category=type==='score'&&details.dunk?'dunkScore':type;
     const score=details.score??match?.score;
     const margin=score ? score[details.team]-score[1-details.team] : NaN;
@@ -198,15 +197,7 @@ export function createBasketballCommentary(random=Math.random) {
     const player=match?.players?.[details.player]??null;
     const target=match?.players?.[details.target]??null;
     const team=teams[details.team]?.name??'攻撃側';
-    let history=seen.get(category)??[];
-    let options=lines.map((_,i)=>i).filter(i=>!history.includes(i));
-    if(!options.length){
-      const last=history.at(-1);
-      options=lines.map((_,i)=>i).filter(i=>lines.length===1 || i!==last);
-      history=[];
-    }
-    const n=options[Math.floor(random()*options.length)];
-    seen.set(category,[...history,n]);
+    const n=pick(category,lines.length);
     const values={
       player:name(player),receiver:name(target),team,
       score:match?.score?.join('対')??'0対0',
@@ -216,7 +207,7 @@ export function createBasketballCommentary(random=Math.random) {
       position:player?POSITIONS[player.slot]??'':'',
       number:player?.number??'',
     };
-    let line=lines[n].replace(/\{(\w+)\}/g,(_,key)=>String(values[key]??''));
+    let line=fillTemplate(lines[n],values);
     if(bank===ANALYSIS && type==='score' && match?.quarter>=4 && match.clock<=60 && Math.abs(margin)<=3){
       const seconds=Math.ceil(match.clock);
       line=margin===0 ? `残り${seconds}秒、同点です。次の一本と、相手に何秒残すかが勝負になります。` :
@@ -228,9 +219,9 @@ export function createBasketballCommentary(random=Math.random) {
     return line;
   };
   function describe(type,details={},match=null,teams=[]) {
-    return build(type,details,match,teams,CALLS,previous);
+    return build(type,details,match,teams,CALLS,pickCall);
   }
   // Second voice: analysis for the same event, spoken after the call.
-  describe.analysis=(type,details={},match=null,teams=[])=>build(type,details,match,teams,ANALYSIS,previousAnalysis);
+  describe.analysis=(type,details={},match=null,teams=[])=>build(type,details,match,teams,ANALYSIS,pickAnalysis);
   return describe;
 }
