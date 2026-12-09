@@ -600,7 +600,9 @@ export class Match {
         p.intent = this.chooseIntent(p, controlling, nearest);
         p.decisionIn = p === this.owner ? .18 + this.random() * .2 : .4 + this.random() * 1.1;
       }
-      const tx = clamp(p.intent.x, -50, 50), tz = clamp(p.intent.z, -31, 31);
+      // Only a loose-ball chase may step up to the lines, so a ball resting there stays reachable.
+      const edge = p.intent.role === 'recover' ? 2 : 0;
+      const tx = clamp(p.intent.x, -50 - edge, 50 + edge), tz = clamp(p.intent.z, -31 - edge * 1.25, 31 + edge * 1.25);
       const dx = tx - p.x, dz = tz - p.z, dist = Math.hypot(dx, dz);
       const participating = this.duel && (this.duel.attacker === p.id || this.duel.defender === p.id);
       let speed = (p.slot === 0 ? 4 : p === this.owner ? 4.3 : 5.2) * p.pace;
@@ -631,8 +633,8 @@ export class Match {
       const blend = damp(dt, 7);
       p.vx += (velocities[i].vx - p.vx) * blend;
       p.vz += (velocities[i].vz - p.vz) * blend;
-      p.x = clamp(p.x + p.vx * dt, -50, 50);
-      p.z = clamp(p.z + p.vz * dt, -31, 31);
+      p.x = clamp(p.x + p.vx * dt, -52, 52);
+      p.z = clamp(p.z + p.vz * dt, -33.5, 33.5);
       const actualSpeed = Math.hypot(p.vx, p.vz);
       trackSpeed(p, actualSpeed, dt);
       p.running = clamp(actualSpeed / 4, 0, 1);
