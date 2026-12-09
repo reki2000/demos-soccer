@@ -10,11 +10,7 @@ export function passFlightDuration(distance) {
   // Quick, decisive passes; gathering and receiving remain distinct phases.
   return .32 + Math.max(0,distance)/12;
 }
-export const lerp = (a,b,t) => a+(b-a)*t;
 export const blend = smoothstep;
-export function mixPoint(a,b,t) {
-  return {x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t),z:lerp(a.z,b.z,t)};
-}
 export function localToWorld(player,x,y,z) {
   const heading=player.heading ?? 0, c=Math.cos(heading), s=Math.sin(heading);
   return {x:player.x+c*x+s*z,y,z:player.z-s*x+c*z};
@@ -37,12 +33,6 @@ export function receivePoint(player,hand) {
   const moving=clamp((player.speed??0)/3,0,1);
   const scale=(player.height??1.99)/1.99;
   return localToWorld(player,hand*(.18+.12*moving)*scale,1.28*scale,(.34+.11*moving)*scale);
-}
-export function arcPoint(from,to,t,height) {
-  const p=mixPoint(from,to,t);
-  const u=clamp(t,0,1);
-  p.y+=4*u*(1-u)*height;
-  return p;
 }
 export function controllingHand(match, player) {
   // The shoulder on the side away from the closest defender keeps the ball

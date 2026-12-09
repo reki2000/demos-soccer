@@ -1,3 +1,4 @@
+import { damp } from '../src/math.js';
 // Additional arena personnel: three moving referees, two coaches and
 // substitute players seated on twelve individual courtside chairs.
 export function sidelineLayout() {
@@ -76,7 +77,7 @@ export function makeSidelines(world,THREE,squads) {
     refs.forEach((ref,i)=>{
       const destinations=[match.ball.x*.48-5,match.ball.x*.48+5,match.ball.x*.45];
       const goal=Math.max(-12.1,Math.min(12.1,destinations[i]));
-      ref.position.x+=(goal-ref.position.x)*(1-Math.exp(-dt*1.7));
+      ref.position.x+=(goal-ref.position.x)*damp(dt, 1.7);
       ref.position.y=.035*Math.abs(Math.sin(time*6+i));
       ref.userData.arms[0].rotation.x=Math.sin(time*5+i)*.2;
       ref.userData.arms[1].rotation.x=-Math.sin(time*5+i)*.2;

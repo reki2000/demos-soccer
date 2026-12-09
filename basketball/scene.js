@@ -1,4 +1,4 @@
-import { angleDelta } from '../src/math.js';
+import { angleDelta, damp } from '../src/math.js';
 import {aimLimb} from '../src/limb-ik.js';
 import {createArenaCrowd} from './stands.js';
 import * as THREE from 'three';
@@ -383,16 +383,16 @@ export class ArenaScene {
       if((!guard && p.team===this.match.possession && Number.isFinite(p.heading)) || motion.runFacing) {
         const facing=motion.runFacing?Math.atan2(p.vx,p.vz):p.heading;
         const turn=angleDelta(facing, model.group.rotation.y);
-        model.group.rotation.y+=turn*(1-Math.exp(-dt*24));
+        model.group.rotation.y+=turn*damp(dt, 24);
       } else {
         const facing=guard?.faceAngle ?? (p.speed>.1?Math.atan2(p.vx,p.vz):model.group.rotation.y);
         const turn=angleDelta(facing, model.group.rotation.y);
-        model.group.rotation.y+=turn*(1-Math.exp(-dt*(guard?5.5:6)));
+        model.group.rotation.y+=turn*damp(dt,guard?5.5:6);
       }
       const dx=this.match.ball.x-p.x, dz=this.match.ball.z-p.z;
       const gap=Math.hypot(dx,dz);
       const bearing=Math.atan2(dx,dz)-model.group.rotation.y;
-      const gaze=1-Math.exp(-dt*9);
+      const gaze=damp(dt, 9);
       model.head.rotation.y+=(.70*Math.sin(bearing)*Math.min(gap,1)-model.head.rotation.y)*gaze;
       const pitch=-.65*Math.atan2(this.match.ball.y-p.height,Math.max(gap,1.7));
       model.head.rotation.x+=(pitch-model.head.rotation.x)*gaze;
@@ -415,7 +415,7 @@ export class ArenaScene {
       floorShadow.position.set(p.x,-.038,p.z);
       floorShadow.scale.set(shadow.radius,shadow.radius,1);
       floorShadow.material.opacity=shadow.opacity;
-      const legBlend=1-Math.exp(-Math.min(dt,.08)*(12+10*shuffleWeight));
+      const legBlend=damp(Math.min(dt,.08),12+10*shuffleWeight);
       const inAir=jumping>.03;
       for(let i=0;i<2;i++){
         const side=i?1:-1;
@@ -439,7 +439,7 @@ export class ArenaScene {
       model.torso.position.y=.99+(guard?-crouch*.5*(1-shuffleWeight*.55):naturalBounce*.30)+hop+model.hipRise;
       model.torso.rotation.x=guard?.10:body.lean;
       model.torso.rotation.z=shuffle?-.10*Math.sign(shuffle.lateral)*shuffleWeight:-body.bank;
-      const blend=1-Math.exp(-dt*11);
+      const blend=damp(dt, 11);
       for(let i=0;i<2;i++){
         const side=i?1:-1;
         const arm=model.arms[i];
@@ -542,7 +542,7 @@ export class ArenaScene {
         cameraPos=new THREE.Vector3(ball.x*.27,17.2,24);
         fov=44;
       }
-      const factor=1-Math.exp(-Math.min(dt,.08)*1.55);
+      const factor=damp(Math.min(dt,.08),1.55);
       easeCamera(this.camera,this.target,cameraPos,target,fov,factor);
     }
     this.renderer.render(this.scene,this.camera);

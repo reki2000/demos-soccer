@@ -1,4 +1,4 @@
-import { clamp, smoothstep, angleDelta } from './math.js';
+import { clamp, smoothstep, angleDelta, damp, trackSpeed, arcPoint } from './math.js';
 import {gloveReach} from './keeper.js';
 import { strideFrequency,strideTempo } from './gait.js';
 
@@ -24,6 +24,17 @@ export const formations={
 };
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// Gravity, a damped bounce on the turf, then rolling or air drag.
+function rollBall(b, v, dt, bounce, rolling, air) {
+  b.x += v.vx * dt;
+  b.z += v.vz * dt;
+  v.vy -= 9.8 * dt;
+  b.y += v.vy * dt;
+  if (b.y < .15) { b.y = .15; v.vy = v.vy < -.85 ? -v.vy * bounce : 0; }
+  const drag = Math.exp(-dt * (b.y <= .16 ? rolling : air));
+  v.vx *= drag;
+  v.vz *= drag;
+}
 // Sorts candidates by XZ distance to a point (stable: ties keep array order).
 const byDistance = (players, point) => players.sort((a, b) => distance(a, point) - distance(b, point));
 
@@ -295,23 +306,14 @@ export class Match {
       const v = c.velocity;
       if (v) {
         const b = this.ball, dir = this.direction(c.team);
-        b.y += v.vy*dt - 4.9*dt*dt;
-        v.vy -= 9.8*dt;
-        if (b.y < .15) {
-          b.y = .15;
-          v.vy = v.vy < -.8 ? -v.vy*.28 : 0;
-        }
-        b.z = clamp(b.z+v.vz*dt,-3.55,3.55);
-        b.x += v.vx*dt;
+        rollBall(b, v, dt, .28, 4.5, 1.3);
+        b.z = clamp(b.z,-3.55,3.55);
         const back = 52.5+2.4-.65*clamp(b.y/2.44,0,1)-.11;
         if (dir*b.x >= back) {
           b.x = dir*back;
           v.vx = -dir*Math.abs(v.vx)*.10;
           v.vz *= .3;
         }
-        const drag = Math.exp(-dt*(b.y<=.16 ? 4.5 : 1.3));
-        v.vx *= drag;
-        v.vz *= drag;
       }
       const arrived = this.walkTo(scorer, c.target ?? { x: this.direction(c.team) * 46.5, z: c.laneSide * 29 }, 2.6, dt);
       if (arrived) { scorer.speed = 0; scorer.running = 0; }
@@ -372,17 +374,7 @@ export class Match {
   updateLoose(dt) {
     const loose = this.loose;
     loose.age += dt;
-    this.ball.x += loose.vx * dt;
-    this.ball.z += loose.vz * dt;
-    loose.vy -= 9.8 * dt;
-    this.ball.y += loose.vy * dt;
-    if (this.ball.y < .15) {
-      this.ball.y = .15;
-      loose.vy = Math.abs(loose.vy) > .9 ? -loose.vy * .38 : 0;
-    }
-    const drag = Math.exp(-dt * (this.ball.y <= .16 ? 1.1 : .1));
-    loose.vx *= drag;
-    loose.vz *= drag;
+    rollBall(this.ball, loose, dt, .38, 1.1, .1);
     if (this.checkBoundary()) return;
     if (loose.age < .22 || this.ball.y > .9) return;
     const winner = byDistance(this.players.filter(p => distance(p, this.ball) < 1.15), this.ball)[0];
@@ -583,13 +575,13 @@ export class Match {
       const airborne = this.flight?.lofted && this.flight.progress > .5
         && distance(p, this.ball) < 4 && this.ball.y > 1.75;
       const jumpTarget = airborne ? clamp(this.ball.y - 1.9, 0, .55) : 0;
-      p.jump += (jumpTarget - p.jump) * (1 - Math.exp(-dt * 9));
+      p.jump += (jumpTarget - p.jump) * damp(dt, 9);
       p.tackleCooldown = Math.max(0, p.tackleCooldown - dt);
       if(p.slot===0){
         const threat=this.flight?.shot&&this.flight.from!==p.team;
         const gap=distance(p,this.ball);
         const reach=threat&&gap<12?clamp((12-gap)/8,0,1):p.action==='catch'?1:0;
-        p.keeperReach+=(reach-p.keeperReach)*(1-Math.exp(-dt*10));
+        p.keeperReach+=(reach-p.keeperReach)*damp(dt, 10);
         const f=this.flight;
         const ahead=threat?Math.min(.20,Math.max(0,(1-f.progress)*f.duration)):0;
         const tx=this.ball.x+(ahead ? ahead*(f.vx??(f.tx-f.x)/f.duration) : 0);
@@ -599,8 +591,8 @@ export class Match {
         const aiming=threat&&gap<7;
         const side=aiming?clamp(across/.9,-1,1):parrying?p.saveSide*p.actionTime/p.actionDuration:0;
         const low=aiming||p.action==='catch'?clamp((1.4-this.ball.y)/1.05,0,1):parrying?p.actionTime/p.actionDuration:0;
-        p.keeperLow=(p.keeperLow||0)+(low-(p.keeperLow||0))*(1-Math.exp(-dt*17));
-        p.keeperDive+=(side-p.keeperDive)*(1-Math.exp(-dt*14));
+        p.keeperLow=(p.keeperLow||0)+(low-(p.keeperLow||0))*damp(dt, 17);
+        p.keeperDive+=(side-p.keeperDive)*damp(dt, 14);
       }
       const immediate = (this.loose && p.intent?.role !== 'recover' && nearest[p.team].indexOf(p) < 2) || (this.flight?.target === p.id && p.intent?.role !== 'receive')
         || (p === this.owner && p.intent?.role !== 'carry');
@@ -636,23 +628,17 @@ export class Match {
       return { vx, vz };
     });
     this.players.forEach((p, i) => {
-      const blend = 1 - Math.exp(-dt * 7);
+      const blend = damp(dt, 7);
       p.vx += (velocities[i].vx - p.vx) * blend;
       p.vz += (velocities[i].vz - p.vz) * blend;
       p.x = clamp(p.x + p.vx * dt, -50, 50);
       p.z = clamp(p.z + p.vz * dt, -31, 31);
       const actualSpeed = Math.hypot(p.vx, p.vz);
-      // Smoothed acceleration drives the torso pitch in the renderer, so
-      // players visibly lean into starts and settle back when braking.
-      const rawAccel = dt > 0 ? (actualSpeed - (p.speed || 0)) / dt : 0;
-      p.accel = (p.accel || 0) + (clamp(rawAccel, -9, 9) - (p.accel || 0)) * (1 - Math.exp(-dt * 6));
-      p.speed = actualSpeed;
+      trackSpeed(p, actualSpeed, dt);
       p.running = clamp(actualSpeed / 4, 0, 1);
       p.turnRate = 0;
       if (actualSpeed > .2 && !p.contest && this.control?.player!==p.id) {
-        const angle = Math.atan2(p.vx, p.vz);
-        const delta = angleDelta(angle, p.angle);
-        const turn = delta * (1 - Math.exp(-dt * 8));
+        const turn = angleDelta(Math.atan2(p.vx, p.vz), p.angle) * damp(dt, 8);
         p.angle += turn;
         p.turnRate = turn / dt;
       }
@@ -661,15 +647,13 @@ export class Match {
       if(preparing || this.control?.player===p.id){
         const facing=preparing ? receivingAngle(incoming.tx-incoming.x,incoming.tz-incoming.z,this.direction(p.team),.46)
           : this.control.facing;
-        const turn=angleDelta(facing, p.angle);
-        p.angle+=turn*(1-Math.exp(-dt*10));
+        p.angle+=angleDelta(facing, p.angle)*damp(dt, 10);
       }
       if (p.slot === 0) {
         // Keep the chest facing play even while the keeper retreats or shuffles sideways.
         const facing = p === this.owner ? Math.atan2(this.direction(p.team), 0)
           : Math.atan2(this.ball.x - p.x, this.ball.z - p.z);
-        const delta = angleDelta(facing, p.angle);
-        p.angle += delta * (1 - Math.exp(-dt * 12));
+        p.angle += angleDelta(facing, p.angle) * damp(dt, 12);
       }
       p.phase += dt * Math.PI * 2 * strideFrequency(actualSpeed)*strideTempo(p);
       p.animTime = (p.animTime || 0) + dt;
@@ -923,9 +907,7 @@ export class Match {
     } else {
       f.progress += dt / Math.max(.1, f.duration);
       t = Math.min(f.progress, 1);
-      this.ball.x = f.x + (f.tx - f.x) * t;
-      this.ball.z = f.z + (f.tz - f.z) * t;
-      this.ball.y = (f.startY ?? .15) * (1 - t) + .15 * t + 4 * t * (1 - t) * (f.peak ?? (f.shot ? 1.3 : 1.5));
+      this.ball = arcPoint({ x: f.x, y: f.startY ?? .15, z: f.z }, { x: f.tx, y: .15, z: f.tz }, t, f.peak ?? (f.shot ? 1.3 : 1.5));
     }
     if(f.shot && t>.10 && this.tryGloveContact(f,previous))return;
     if (this.checkBoundary()) return;

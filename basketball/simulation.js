@@ -1,9 +1,9 @@
-import { clamp } from '../src/math.js';
+import { clamp, arcPoint, mixPoint } from '../src/math.js';
 import { updateMovement, resetIntent, chooseReceiver } from './tactics.js';
 
 import { COURT } from './court.js';
 import {startJump,advanceJumps,jumpHeight} from './athletic-motion.js';
-import {dribblePoint,releasePoint,receivePoint,arcPoint,mixPoint,blend,controllingHand,
+import {dribblePoint,releasePoint,receivePoint,blend,controllingHand,
   DRIBBLE_PERIOD,PASS_GATHER,PASS_CATCH,SHOT_GATHER,passFlightDuration} from './ball-motion.js';
 export { COURT } from './court.js';
 // Use the same sample to decide the result and where on the rim the ball hits.
