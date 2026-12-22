@@ -750,6 +750,8 @@ export class BasketballMatch {
       return;
     }
     this.decision -= dt;
+    // See a feint and its first strides through before picking up the ball.
+    if (carrierNow.feint && this.shotClock > 2) this.decision = Math.max(this.decision, .35);
     if (this.decision > 0) return;
     const carrier = this.owner;
     const range = dist(carrier, this.basket(this.possession));

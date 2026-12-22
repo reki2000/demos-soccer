@@ -293,12 +293,12 @@ export function steer(match, dt, pace) {
     }
     // Per-player speed and acceleration make some sprint, some shuffle and
     // others pause to present for the pass.
-    const pace = 2.5 + (p.slot === 0 ? .23 : 0) + (p.id % 3) * .23;
+    const legs = 2.5 + (p.slot === 0 ? .23 : 0) + (p.id % 3) * .23;
+    const pace = Math.min(legs, legs * .86 + (p.id % 4) * .1);
     let speedCap = p === match.owner ? 2.35 : p.plan === 'cut' ? pace + .65 : pace;
     // Explosive first step out of the crossover; a beaten defender can only shuffle.
     if (p.feint && p.feint.t >= .3) speedCap += 1.55;
     if (p.beaten > 0) speedCap *= .45;
-    if (pace) speedCap = Math.min(pace, pace * .86 + (p.id % 4) * .1);
     const planted = isPlanted(p) || (p === match.owner && match.ballControl?.mode !== 'dribble');
     if (planted) speedCap = .04;
     else if (p.jump) speedCap = Math.min(speedCap, .9);
@@ -310,7 +310,7 @@ export function steer(match, dt, pace) {
     const ax = wantX - p.vx, az = wantZ - p.vz;
     // The first step out of a crossover is explosive: roughly double the
     // normal acceleration cap while bursting past the beaten defender.
-    const accelCap = planted ? 13 : p.feint && p.feint.t >= .3 ? 11 : 5.1;
+    const accelCap = planted ? 13 : p.feint ? p.feint.t >= .3 ? 11 : 8 : 5.1;
     const amount = Math.min(1, accelCap * dt / Math.max(.001, Math.hypot(ax,az)));
     const vx = p.vx + ax * amount, vz = p.vz + az * amount;
     next.push({x: clamp(p.x + vx*dt,-COURT_X,COURT_X),

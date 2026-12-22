@@ -32,10 +32,10 @@ const DEJECTION = ['handsOnHead', 'handsOnHips', 'headDown', 'bentOver'];
 // tight control rolls evenly, a knock-on is struck hard and then slows.
 const DRIBBLE = { close: { cycles: .4, push: 1.35 }, carry: { cycles: .8, push: 1.75 }, sprint: { cycles: 1.3, push: 2.3 } };
 const FEINTS = [ // indices are read by posePlayer
-  { name: 'シザースで揺さぶる', duration: .62 },
-  { name: '体の揺れで逆を取る', duration: .50 },
-  { name: 'ルーレットでかわす', duration: .82 },
-  { name: '足裏でボールを引いて外す', duration: .60 },
+  { name: 'シザースで揺さぶる', duration: .54 },
+  { name: '体の揺れで逆を取る', duration: .44 },
+  { name: 'ルーレットでかわす', duration: .70 },
+  { name: '足裏でボールを引いて外す', duration: .50 },
 ];
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -757,15 +757,18 @@ export class Match {
       // Long recovery runs and chases open up into a sprint.
       else if (p !== this.owner && p.slot !== 0 && dist > 9) speed *= 1.14;
       if (this.settings[p.team].tactic === 'press' && p.intent.role === 'press') speed += .6;
-      if (participating || this.control?.player === p.id) speed = .75;
+      if (participating) speed = .75;
+      // A trap is taken in stride: it only takes the edge off the run.
+      if (this.control?.player === p.id) speed = this.control.pace;
       if (participating && p.slideTime > 0) speed = 3.4 * (1 - p.slideTime);
-      if (this.feint?.player === p.id) speed = [2.6, 2.8, 1.7, 1.2][p.feintStyle];
+      if (this.feint?.player === p.id) speed = Math.max([2.6, 2.8, 2.2, 1.8][p.feintStyle], this.feint.entry * [.88, .9, .7, .6][p.feintStyle]);
       if (this.strike?.player === p.id && this.strike.slow) speed *= .5;
       if (p.action === 'wrongfoot') speed *= .22;
       if (p.action === 'stumble') speed *= .6;
       if (p.slot === 0 && (p.action === 'catch' || p.action === 'bowl')) speed = p.action === 'bowl' ? 1.2 : 0;
       if (isDown(p) && !participating) speed = 0;
-      const arrival = clamp((dist - .55) / 2, 0, 1);
+      // Receivers run onto the ball instead of pulling up to wait for it.
+      const arrival = p.intent.role === 'receive' ? clamp((dist - .2) / 1.1, 0, 1) : clamp((dist - .55) / 2, 0, 1);
       let vx = dist > .01 ? dx / dist * speed * arrival : 0;
       let vz = dist > .01 ? dz / dist * speed * arrival : 0;
       for (const q of this.players) {
@@ -901,7 +904,7 @@ export class Match {
     p.feintStyle = style;
     p.feintCooldown = 4 + this.random() * 5;
     this.animateAction(p, 'feint', duration);
-    this.feint = { player: p.id, defender: defender.id, elapsed: 0, duration,
+    this.feint = { player: p.id, defender: defender.id, elapsed: 0, duration, entry: p.speed,
       success: this.random() < .62, bx: this.ball.x - p.x, bz: this.ball.z - p.z };
     p.touchIn = null;
     this.onEvent('FEINT', name);
@@ -1222,7 +1225,8 @@ export class Match {
     p.touchIn = null;
     const pressure = this.players.some(q => q.team !== p.team && distance(p, q) < 3.5);
     const errorRate = (action === 'chest' ? .15 : action === 'cushion' || action === 'thigh' ? .12 : .055) + (pressure ? .13 : 0);
-    this.control = { player: p.id, elapsed: 0, duration: action === 'chest' ? .8 : action === 'thigh' ? .66 : .55, height: this.ball.y,
+    this.control = { player: p.id, elapsed: 0, duration: action === 'chest' ? .64 : action === 'thigh' ? .54 : .42,
+      pace: Math.max(.9, p.speed * (action === 'chest' ? .6 : action === 'thigh' ? .7 : pressure ? .7 : .85)), height: this.ball.y,
       x: this.ball.x, z: this.ball.z, miscontrol: this.random() < errorRate };
     const vx=incoming?.vx ?? (incoming ? (incoming.tx-incoming.x)/incoming.duration : 0);
     const vz=incoming?.vz ?? (incoming ? (incoming.tz-incoming.z)/incoming.duration : 0);
@@ -1233,7 +1237,7 @@ export class Match {
     this.control.exitLead=pressure?.27:.48;
     this.control.speed=Math.min(1,Math.hypot(vx,vz)/18);
     this.animateAction(p, action, this.control.duration);
-    this.cooldown = .85;
+    this.cooldown = this.control.duration + .25;
     if (action === 'chest') this.onEvent('CHEST CONTROL', '胸で受けて足元に収める');
   }
 
