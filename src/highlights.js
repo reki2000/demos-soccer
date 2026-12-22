@@ -1,5 +1,12 @@
 import { angleDelta, mixPoint } from './math.js';
-const PLAYER_FIELDS = ['id','team','slot','x','z','vx','vz','speed','angle','phase','running','jump','contest','action','actionTime','actionDuration','fallAmount','fallRecover','strideDirection','turnRate','accel','keeperReach','keeperDive','keeperLow','saveSide','saveX','saveY','saveZ','receiveSide','kickRelease'];
+const PLAYER_FIELDS = ['id','team','slot','x','z','vx','vz','speed','angle','phase','running','jump','contest','action','actionTime','actionDuration','fallAmount','fallRecover','strideDirection','turnRate','accel','keeperReach','keeperDive','keeperLow','saveSide','saveX','saveY','saveZ','receiveSide','kickRelease',
+  'animTime','jumpPhase','spin','ready','closeControl','sidestep','touchIn','touchAge','touchSide','touchedSide','kickPower','emote','emoteTime','feintStyle','feintSide',
+  'fallTime','fallStyle','fallSide','slideTime','tackleSide','holding','keeperStretch','diveStage','diveSide','diveHip','diveRoll'];
+const BLENDED = ['x','z','vx','vz','speed','phase','running','jump','contest','turnRate','accel','animTime','spin','ready','closeControl','sidestep',
+  'fallAmount','fallRecover','fallTime','slideTime','keeperReach','keeperDive','keeperLow','keeperStretch','diveHip','diveRoll'];
+// Clocks that restart with a new action must not be blended across the reset.
+const CLOCKS = ['actionTime','emoteTime','jumpPhase','touchIn','touchAge','diveStage'];
+const RISING = new Set(['emoteTime','jumpPhase','touchAge','diveStage']);
 function frameOf(match, at) {
   return { at, time: match.time, half: match.half, score: [...match.score], ball: {...match.ball},
     owner: match.owner?.id ?? null, flight: match.flight ? {from:match.flight.from,passer:match.flight.passer,target:match.flight.target,duration:match.flight.duration,progress:match.flight.progress} : null,
@@ -21,8 +28,8 @@ export class Highlights {
   }
   capture(dt,match){
     this.clock+=dt;this.sinceFrame+=dt;
-    if(this.sinceFrame>=1/15){
-      this.sinceFrame%=1/15;
+    if(this.sinceFrame>=1/30){
+      this.sinceFrame%=1/30;
       const frame=frameOf(match,this.clock);this.ring.push(frame);
       while(this.ring.length&&this.ring[0].at<this.clock-2.2)this.ring.shift();
       if(this.pending)this.pending.frames.push(frame);
