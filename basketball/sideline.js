@@ -22,6 +22,8 @@ export function makeSidelines(world,THREE,squads) {
     seat:new THREE.MeshStandardMaterial({color:0x354a58,roughness:.8}),
     skin:new THREE.MeshStandardMaterial({color:0xc9a181,roughness:.8}),
     black:new THREE.MeshStandardMaterial({color:0x242933,roughness:.9}),
+    shoe:new THREE.MeshStandardMaterial({color:0x14171c,roughness:.6}),
+    hair:[0x1b1a1a,0x3a2a20,0x7d7f80].map(color=>new THREE.MeshStandardMaterial({color,roughness:.95})),
     white:new THREE.MeshStandardMaterial({color:0xe7e9e4,roughness:.85}),
   };
   function box(parent,w,h,d,mat,x=0,y=0,z=0) {
@@ -39,13 +41,24 @@ export function makeSidelines(world,THREE,squads) {
     box(actor,.39,.51,.23,jersey,0,y,0);
     const head=new THREE.Mesh(new THREE.IcosahedronGeometry(.14,1),mats.skin);
     head.position.set(0,y+.40,0);head.castShadow=true;actor.add(head);
+    const hair=new THREE.Mesh(new THREE.SphereGeometry(.15,10,6,0,Math.PI*2,0,Math.PI*.52),mats.hair[Math.abs(Math.round(x*7))%mats.hair.length]);
+    hair.position.set(0,y+.425,-.018);hair.rotation.x=-.3;actor.add(hair);
+    const neck=new THREE.Mesh(new THREE.CylinderGeometry(.055,.06,.1,8),mats.skin);
+    neck.position.set(0,y+.28,0);actor.add(neck);
     const arms=[];
     for(const side of [-1,1]){
       const arm=new THREE.Group();
       arm.position.set(side*.25,y+.16,0);
       box(arm,.115,.34,.12,mats.skin,0,-.19,0);
       actor.add(arm);arms.push(arm);
-      box(actor,.14,seat?.44:.69,.15,mats.black,side*.12,seat?.3:.40,0);
+      const hand=new THREE.Mesh(new THREE.SphereGeometry(.058,8,6),mats.skin);
+      hand.position.set(0,-.40,0);arm.add(hand);
+      // Standing legs reach the hem; seated ones bend over the chair.
+      if(seat){
+        box(actor,.14,.15,.42,mats.black,side*.105,.52,.16);
+        box(actor,.12,.46,.13,mats.black,side*.105,.25,.34);
+      } else box(actor,.155,1.02,.17,mats.black,side*.10,.57,0);
+      box(actor,.12,.08,.26,mats.shoe,side*.105,.04,seat?.40:.05);
     }
     actor.userData={mode,arms,baseY:actor.position.y};
     return actor;

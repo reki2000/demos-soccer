@@ -5,21 +5,42 @@ import {createStandShell} from './stand-shell.js';
 import {createSurfaceTextures, StadiumEnvironment, WEATHER} from './environment.js';
 import * as THREE from 'three';
 import {createSidelines, updateSidelines, disposeSidelines} from './sidelines.js';
-import {createCrowd, animateCrowd} from './crowd.js';
+import {animateCrowd} from './crowd.js';
+import {Adverts, GOAL_ROW} from './adverts.js';
+import {ScoreScreen} from './score-screen.js';
+import {createSupporters, createSeats, createBoards, createScreens, createMasts} from './venue.js';
+import {formatClock} from './view-controls.js';
+import {updateHands} from './hands.js';
 import {createPlayer, posePlayer, disposePlayer} from './player.js';
 import {addMesh,setCameraMode,initView,placeHalo,frameCamera,disposeObject} from './scene-kit.js';
-import {damp} from './math.js';
+import {damp, smoothstep} from './math.js';
 const mat=(c)=>new THREE.MeshStandardMaterial({color:c,roughness:.85,flatShading:true});
+const THEMES={
+ tokyo:{seat:0x2f5d8c,concrete:0xb0b4ae,facade:0xdfe2de},
+ london:{seat:0x8c2f38,concrete:0xa39c92,facade:0xa9705a},
+ rio:{seat:0xd9b440,concrete:0xb8b3a6,facade:0xe9e6da},
+};
 export class StadiumScene{
- constructor(container,match,teams){this.match=match;this.liveMatch=match;this.teams=teams;initView(this,container,{sky:0xafc3c1,fog:[150,650],pixelRatio:1.75,exposure:1.25,fov:47,near:.2,far:1800,position:[-7,6,10],orbit:{minDistance:14,maxDistance:180,maxPolarAngle:Math.PI/2-.06},halo:[.8,1,32,0xdafa88]});this.ambient=new THREE.HemisphereLight(0xdceff5,0x526742,2.6);this.scene.add(this.ambient);this.sun=new THREE.DirectionalLight(0xffeed4,3.3);this.sun.position.set(-45,90,30);this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-90,right:90,top:90,bottom:-90,far:230});this.sun.shadow.bias=-.001;this.scene.add(this.sun);this.world=new THREE.Group();this.scene.add(this.world);this.textures=createSurfaceTextures(this.renderer);this.environment=new StadiumEnvironment(this.scene,this.textures);this.weather='sunny';this.makeField();this.stands=new THREE.Group();this.world.add(this.stands);this.setStadium('tokyo');this.playerGroup=new THREE.Group();this.scene.add(this.playerGroup);this.makePlayers();this.ball=createMatchBall();this.scene.add(this.ball);this.rollAxis=new THREE.Vector3()}
+ constructor(container,match,teams){this.match=match;this.liveMatch=match;this.teams=teams;initView(this,container,{sky:0xafc3c1,fog:[150,650],pixelRatio:1.75,exposure:1.25,fov:47,near:.2,far:1800,position:[-7,6,10],orbit:{minDistance:14,maxDistance:180,maxPolarAngle:Math.PI/2-.06},halo:[.8,1,32,0xdafa88]});this.ambient=new THREE.HemisphereLight(0xdceff5,0x526742,2.6);this.scene.add(this.ambient);this.sun=new THREE.DirectionalLight(0xffeed4,3.3);this.sun.position.set(-45,90,30);this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-90,right:90,top:90,bottom:-90,far:230});this.sun.shadow.bias=-.001;this.scene.add(this.sun);this.world=new THREE.Group();this.scene.add(this.world);this.textures=createSurfaceTextures(this.renderer);this.environment=new StadiumEnvironment(this.scene,this.textures);this.weather='sunny';this.makeField();this.makeDressing();this.stands=new THREE.Group();this.world.add(this.stands);this.setStadium('tokyo');this.playerGroup=new THREE.Group();this.scene.add(this.playerGroup);this.makePlayers();this.ball=createMatchBall();this.scene.add(this.ball);this.rollAxis=new THREE.Vector3()}
  mesh(geo,material,parent,x,y,z){return addMesh(parent,geo,material,x,y,z)}
  box(w,h,d,c,parent,x,y,z){return this.mesh(new THREE.BoxGeometry(w,h,d),typeof c==='number'?mat(c):c,parent,x,y,z)}
- makeField(){this.box(200,.8,160,0x596c59,this.world,0,-.65,0);this.box(124,.18,85,0x477e45,this.world,0,-.1,0);for(let i=0;i<20;i++)this.box(5.25,.08,68,new THREE.MeshStandardMaterial({color:i%2?0x568b4c:0x63994f,map:this.textures.grass,bumpMap:this.textures.grass,bumpScale:.025,roughness:.94}),this.world,-49.875+i*5.25,0,0);this.world.add(createPitchMarkings());for(const dir of [-1,1]){const goal=new THREE.Group();this.world.add(goal);for(const z of [-3.66,3.66]){this.mesh(new THREE.CylinderGeometry(.06,.06,2.44,16),mat(0xfafaf1),goal,dir*52.5,1.22,z)}const bar=this.mesh(new THREE.CylinderGeometry(.06,.06,7.44,16),mat(0xfafaf1),goal,dir*52.5,2.44,0);bar.rotation.x=Math.PI/2;goal.add(createGoalNet(dir));for(const z of [-34,34]){this.mesh(new THREE.CylinderGeometry(.04,.04,1.7,5),mat(0xffffff),this.world,dir*52.5,.85,z);this.box(.7,.45,.025,0xecd777,this.world,dir*52.5+.35,1.45,z)}}
- for(const z of [-38,38]){for(let i=0;i<12;i++){const board=this.box(8.7,1.1,.25,i%3===0?0xd2e6a1:0x24382d,this.world,-48+i*8.7,.55,z);if(i%2===0){const canvas=document.createElement('canvas');canvas.width=512;canvas.height=64;const c=canvas.getContext('2d');c.fillStyle=i%3===0?'#d2e6a1':'#24382d';c.fillRect(0,0,512,64);c.fillStyle=i%3===0?'#24382d':'#d2e6a1';c.font='bold 34px Arial';c.textAlign='center';c.fillText(i%4===0?'TOUCHLINE':'THE BEAUTIFUL GAME',256,45);const tex=new THREE.CanvasTexture(canvas);const panel=new THREE.Mesh(new THREE.PlaneGeometry(8.6,1.02),new THREE.MeshBasicMaterial({map:tex}));panel.position.set(board.position.x,.57,z+(z>0?-.14:.14));if(z>0)panel.rotation.y=Math.PI;this.world.add(panel)}}}}
- setStadium(id){this.venue=id;this.environment.setVenue(id);for(const obj of [...this.stands.children])disposeObject(obj);const theme=id==='london'?{seat:0x84343b,roof:0x394345,sky:0x607b87}:id==='rio'?{seat:0xc6ad5c,roof:0xc4d1b8,sky:0x9ed0db}:{seat:0x647d6e,roof:0xc6cfb7,sky:0xafc3c1};this.scene.background.set(theme.sky);this.scene.fog.color.set(theme.sky);this.sun.intensity=id==='london'?1.7:3.3;const seatMat=new THREE.MeshStandardMaterial({color:theme.seat,map:this.textures.seats,roughness:.6}),concrete=new THREE.MeshStandardMaterial({color:0x7d887b,map:this.textures.concrete,bumpMap:this.textures.concrete,bumpScale:.045,roughness:.95}),roof=new THREE.MeshStandardMaterial({color:theme.roof,map:this.textures.roof,bumpMap:this.textures.roof,bumpScale:.07,metalness:.3,roughness:.55});for(const end of [-1,1]){for(let tier=0;tier<12;tier++){const y=1.6+tier*.9,z=end*(44+tier*1.2);this.box(143,.85,1.3,tier%4===0?concrete:seatMat,this.stands,0,y,z);this.box(1.3,.85,86,seatMat,this.stands,end*(62+tier*1.2),y,0)}this.box(150,.6,17,roof,this.stands,0,16,end*57);this.box(18,.6,92,roof,this.stands,end*74,16,0);for(let x=-66;x<=66;x+=12)this.box(.4,15,.4,0x536258,this.stands,x,7.5,end*64)}
- this.stands.add(createStandShell(this.textures));
- this.crowd=createCrowd(this.teams.map(t=>t.shirt));this.stands.add(this.crowd.group);
- for(const x of [-68,68])for(const z of [-48,48]){this.box(.5,28,.5,0x72847b,this.stands,x,14,z);const lamp=this.box(8,2,1,0xe4e9d3,this.stands,x,28,z);lamp.material.emissive=new THREE.Color(0xe8f4d4);lamp.material.emissiveIntensity=.6;for(let i=-3;i<=3;i++)this.box(.65,1.2,1.05,0xffffff,this.stands,x+i,28,z)} this.setWeather(this.weather); }
+ makeField(){this.box(126,.8,90,0x596c59,this.world,0,-.65,0);this.box(124,.18,85,0x477e45,this.world,0,-.1,0);for(let i=0;i<20;i++)this.box(5.25,.08,68,new THREE.MeshStandardMaterial({color:i%2?0x568b4c:0x63994f,map:this.textures.grass,bumpMap:this.textures.grass,bumpScale:.025,roughness:.94}),this.world,-49.875+i*5.25,0,0);this.world.add(createPitchMarkings());for(const dir of [-1,1]){const goal=new THREE.Group();this.world.add(goal);for(const z of [-3.66,3.66]){this.mesh(new THREE.CylinderGeometry(.06,.06,2.44,16),mat(0xfafaf1),goal,dir*52.5,1.22,z)}const bar=this.mesh(new THREE.CylinderGeometry(.06,.06,7.44,16),mat(0xfafaf1),goal,dir*52.5,2.44,0);bar.rotation.x=Math.PI/2;goal.add(createGoalNet(dir));for(const z of [-34,34]){this.mesh(new THREE.CylinderGeometry(.04,.04,1.7,5),mat(0xffffff),this.world,dir*52.5,.85,z);this.box(.7,.45,.025,0xecd777,this.world,dir*52.5+.35,1.45,z)}}
+ }
+ // Boards and screens outlive a change of ground, so they sit in the world.
+ makeDressing(){
+   this.adverts=new Adverts(this.renderer.capabilities.getMaxAnisotropy());
+   this.screen=new ScoreScreen();
+   this.world.add(createBoards(this.adverts),createScreens(this.screen));
+ }
+ setStadium(id){
+   this.venue=id;this.environment.setVenue(id);
+   for(const obj of [...this.stands.children])disposeObject(obj);
+   const theme=THEMES[id]??THEMES.tokyo;
+   this.stands.add(createStandShell(this.textures,theme),createSeats(theme.seat),createMasts());
+   this.supporters=createSupporters(this.teams.map(t=>t.shirt));
+   this.stands.add(this.supporters.crowd.group);
+   this.setWeather(this.weather);
+ }
  makePlayers(){
    this.match=this.liveMatch;
    if(this.sidelines) disposeSidelines(this.sidelines);
@@ -35,8 +56,17 @@ export class StadiumScene{
    this.match=view??this.liveMatch;
    this.environment.update(dt);
    updateSidelines(this.sidelines,this.match,dt,playing && !this.match.ended && !this.match.pause);
-   if(playing) animateCrowd(this.crowd,dt);
-   for(let i=0;i<this.models.length;i++) posePlayer(this.models[i],this.match.players[i],this.match.ball,this.match.flight,playing?dt:0);
+   const live=this.liveMatch, party=live.celebration?.phase==='celebrate'?live.celebration.team:-1;
+   this.adverts.update(dt,party>=0?GOAL_ROW:null);
+   this.screen.update({teams:this.teams.map(t=>({code:t.code,color:t.shirt})),score:live.score,
+     clock:formatClock(Math.floor(live.time)),period:live.ended?'FT':live.half===1?'1ST':'2ND',flash:party>=0?'GOAL!':''});
+   if(playing){animateCrowd(this.supporters.crowd,dt,{score:live.score,celebrating:party,ball:this.match.ball,
+     // A side pressing near goal brings its supporters to the edge of their seats.
+     tension:[0,1].map(t=>(live.owner?.team??live.flight?.from)===t?.5*smoothstep((live.ball.x*live.direction(t)-30)/14):0)});this.supporters.flags.update(dt)}
+   for(let i=0;i<this.models.length;i++) {
+     posePlayer(this.models[i],this.match.players[i],this.match.ball,this.match.flight,playing?dt:0);
+     updateHands(this.models[i],this.match.players[i],this.match.ball,this.camera,playing?dt:0);
+   }
    const b=this.match.ball;
    this.rollAxis.set(b.z-this.ball.position.z,0,this.ball.position.x-b.x);
    const travel=this.rollAxis.length();

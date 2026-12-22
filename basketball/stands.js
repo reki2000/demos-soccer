@@ -1,22 +1,22 @@
-// Courtside seats for the shared instanced crowd (src/crowd.js): seven rows
-// along each sideline and three behind each basket, with aisle gaps.
+// The arena bowl: a lower tier around the court, an upper ring above the
+// suites, and who sits where.
+import { spectators } from '../src/bowl.js';
+
+export const FLOOR = { hx: 17.6, hz: 11.4, r: 3 };
+export const LOWER = { rows: 11, depth: .88, rise: .42, base: .55, spacing: .62, block: 8.5, gap: .6, near: 7, empty: .06 };
+export const UPPER = { rows: 8, depth: .88, rise: .62, base: 9.2, offset: 10.6, spacing: .66, block: 9.5, gap: .6, near: 0, empty: .16 };
+export const tiers = [[FLOOR, LOWER], [FLOOR, UPPER]];
+export const BACK = LOWER.rows * LOWER.depth;
+
+// Premium chairs on the floor itself, across from the benches.
+const COURTSIDE = [{ hx: 11.5, hz: 9.75, side: -1 }, { rows: 1, depth: .8, rise: 0, base: 0, spacing: .7, block: 7.6, gap: .5, near: 1, empty: .03 }];
+export const seating = [...tiers, COURTSIDE];
+
 export function arenaSeats(random) {
-  const people = [];
-  for (const side of [-1, 1]) {
-    for (let row = 0; row < 7; row++) {
-      for (let seat = 0; seat < 25; seat++) {
-        if (seat === 6 || seat === 18 || random() < .07) continue;
-        people.push({ x: (seat - 12) * 1.27 + random() * .12, y: .675 + row * .57, z: side * ((side > 0 ? 11.25 : 9.1) + row * 1.25),
-          facing: (side > 0 ? Math.PI : 0) + (random() - .5) * .35, block: (Math.floor(seat / 6) + side + 1) % 2 });
-      }
-    }
-    for (let row = 0; row < 3; row++) {
-      for (let seat = 0; seat < 16; seat++) {
-        if (seat === 8 || random() < .12) continue;
-        people.push({ x: side * (17.3 + row * 1.55), y: .75 + row * .74, z: (seat - 7.5) * 1.72,
-          facing: -side * Math.PI / 2 + (random() - .5) * .3, block: side > 0 ? 1 : 0 });
-      }
-    }
-  }
-  return people;
+  return spectators(seating, random, seat => ({
+    block: seat.x < 0 ? 0 : 1,
+    fan: seat.y > UPPER.base - 1 ? .3 : Math.abs(seat.nx) > .7 ? .66 : .38,
+    // House lights stay down: only the first rows catch the court lights.
+    light: seat.y > UPPER.base - 1 ? .26 : .8 - Math.min(10, seat.row) * .045,
+  }));
 }

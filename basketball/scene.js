@@ -1,6 +1,11 @@
 import { damp } from '../src/math.js';
 import {arenaSeats} from './stands.js';
 import {createCrowd, animateCrowd} from '../src/crowd.js';
+import {Adverts, ROAR_ROW} from '../src/adverts.js';
+import {ScoreScreen} from '../src/score-screen.js';
+import {formatClock} from '../src/view-controls.js';
+import {updateHands} from '../src/hands.js';
+import {createArena} from './arena.js';
 import * as THREE from 'three';
 import {addMesh as mesh, setCameraMode, initView, placeHalo, frameCamera, disposeObject} from '../src/scene-kit.js';
 import {createBasketball, createHoopNet} from './equipment.js';
@@ -108,12 +113,15 @@ export class ArenaScene {
     this.hips = new THREE.Vector3();
   }
   makeCourt() {
-    cuboid(this.world,[45,.55,29],0x1b252f,[0,-.31,0]);
+    cuboid(this.world,[62,.5,50],0x1f2a35,[0,-.29,0]);
+    // Painted apron frames the boards.
+    cuboid(this.world,[31.6,.02,17.4],0x24435c,[0,-.032,0]);
     mesh(this.world,new THREE.PlaneGeometry(COURT.length,COURT.width),
       new THREE.MeshStandardMaterial({map:woodTexture(),roughness:.49,metalness:.04}),0,-.014,0).rotation.x = -Math.PI/2;
+    // The painted areas take the home club's colour.
     for (const side of [-1,1]) {
-      mesh(this.world,new THREE.PlaneGeometry(3.5,COURT.width),new THREE.MeshBasicMaterial({color:0x456071,transparent:true,opacity:.24}),
-        side*12.25,-.008,0).rotation.x=-Math.PI/2;
+      mesh(this.world,new THREE.PlaneGeometry(5.8,4.9),new THREE.MeshStandardMaterial({color:0x2c5a7c,transparent:true,opacity:.82,roughness:.5}),
+        side*11.1,-.008,0).rotation.x=-Math.PI/2;
     }
     const w=.06;
     this.world.add(paintLines(w,0xfff0d3,-.002,({stripe,arc})=>{
@@ -152,21 +160,17 @@ export class ArenaScene {
     }
   }
   makeArena() {
-    for(const side of [-1,1]){
-      for(let row=0;row<7;row++){
-        const z=side*((side>0?11.25:9.1)+row*1.25);
-        cuboid(this.world,[35,.5,1.35],row%2?0x263346:0x36445a,[0,.45+row*.57,z]);
-      }
-      for(let row=0;row<3;row++){
-        const x=side*(17.3+row*1.55);
-        cuboid(this.world,[1.45,.75,30],row%2?0x233044:0x35465b,[x,.4+row*.74,0]);
-      }
-    }
+    this.adverts=new Adverts(this.renderer.capabilities.getMaxAnisotropy());
+    this.screen=new ScoreScreen();
+    this.dressArena();
     this.makeCrowd();
-    for(const x of [-15.6,15.6]) {
-      cuboid(this.world,[.7,7,.7],0x233044,[x,10,-16]);
-      cuboid(this.world,[.7,7,.7],0x233044,[x,10,16]);
-    }
+  }
+  // Club colours hang from the roof and cover the lanes.
+  dressArena() {
+    if(this.arena)disposeObject(this.arena.group);
+    this.adverts.boards.length=0;
+    this.arena=createArena(this.adverts,this.screen,this.squads);
+    this.world.add(this.arena.group);
   }
   makePlayers() {
     for (const model of this.models) disposeObject(model.g,true);
@@ -180,11 +184,11 @@ export class ArenaScene {
   }
   makeCrowd() {
     if(this.crowd)disposeObject(this.crowd.group);
-    this.crowd=createCrowd(this.squads.map(s=>s.color),arenaSeats,795);
+    this.crowd=createCrowd(this.squads.map(s=>s.color),arenaSeats(lcg(795)),795);
     this.world.add(this.crowd.group);
   }
   setSquads(squads) {
-    this.squads=squads;this.makePlayers();this.makeCrowd();
+    this.squads=squads;this.makePlayers();this.dressArena();this.makeCrowd();
     this.sideline.group.removeFromParent();
     this.sideline=makeSidelines(this.world,THREE,this.squads);
   }
@@ -197,6 +201,7 @@ export class ArenaScene {
     for (const model of this.models) {
       const p = this.match.players[model.playerId];
       poseAthlete(model,p,this.match,dt);
+      updateHands(model,p,this.match.ball,this.camera,dt,{radius:.12,reach:6.4});
       const shadow=shadowAppearance(Math.max(0,model.pelvis.getWorldPosition(this.hips).y-.95*model.heightScale),.84);
       const floorShadow=this.shadows[p.id];
       floorShadow.position.set(this.hips.x,.012,this.hips.z);
@@ -204,7 +209,17 @@ export class ArenaScene {
       floorShadow.material.opacity=shadow.opacity;
     }
     this.sideline.update(this.match,dt);
-    if(gameDt>0)animateCrowd(this.crowd,dt);
+    const {score,clock,quarter,ended}=this.match;
+    if(this.lastScore && (score[0]>this.lastScore[0] || score[1]>this.lastScore[1]))this.roar=2.6;
+    this.lastScore=[...score];
+    this.roar=Math.max(0,(this.roar??0)-dt);
+    this.adverts.update(dt,this.roar>0 ? ROAR_ROW : null);
+    this.screen.update({teams:this.squads,score,clock:formatClock(Math.max(0,Math.ceil(clock))),period:ended ? 'FINAL' : 'Q'+quarter});
+    if(gameDt>0 || ended)animateCrowd(this.crowd,dt,{score,strength:.8,ball:this.match.ball,
+      tension:[0,1].map(t=>this.match.flight?.team===t && this.match.flight.kind==='shot' ? .5 : 0),
+      celebrating:ended && score[0]!==score[1] ? Number(score[1]>score[0]) : -1});
+    // From the rafters the rig would hide the court.
+    this.arena.rig.visible=this.camera.position.y<13.5;
     const b=this.match.ball;
     this.ball.position.set(b.x,b.y,b.z);
     const ballShade=shadowAppearance(b.y,.54);

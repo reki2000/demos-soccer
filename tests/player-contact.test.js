@@ -24,7 +24,7 @@ test('low saves on either side touch the near glove, a chest catch meets both',(
     assert.ok(m.tryGloveContact({from:0},{x,y,z:.95}));
     assert.equal(p.action,side?'parry':'catch');
     posePlayer(model,p,m.ball);
-    const gaps=model.arms.map(a=>a.hand.getWorldPosition(new Vector3()).distanceTo(worldBall(m.ball)));
+    const gaps=model.arms.map(a=>a.palm.getWorldPosition(new Vector3()).distanceTo(worldBall(m.ball)));
     if(side){
       assert.ok(gaps[side===1?1:0]<.115);
       assert.ok(gaps[side===1?0:1]>.20);

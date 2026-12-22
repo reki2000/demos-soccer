@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {addMesh as mesh} from '../src/scene-kit.js';
+import {addHand} from '../src/hands.js';
 import {buildImportedHead, faceFor, SQUAD_FACE_POOLS, HAIRSTYLES} from '../src/face.js';
 
 const material = (color, roughness = .8) => new THREE.MeshStandardMaterial({color, roughness, flatShading: true});
@@ -100,13 +101,14 @@ export function createAthlete(player, team) {
     elbow.add(wrist);
     const palm=mesh(wrist,new THREE.BoxGeometry(.108,.125,.040),skin,0,-.062,0);
     palm.rotation.x=-.18; // Visible open palm, rather than a spherical fist.
+    const plain=[palm];
     for(let finger=-1;finger<=1;finger++) {
-      mesh(wrist,new THREE.CylinderGeometry(.013,.010,.075,5),skin,finger*.031,-.153,.014);
+      plain.push(mesh(wrist,new THREE.CylinderGeometry(.013,.010,.075,5),skin,finger*.031,-.153,.014));
     }
     const palmPoint=new THREE.Object3D();
     palmPoint.position.set(0,-.17,.02);
     wrist.add(palmPoint);
-    arms.push({shoulder:arm, elbow, wrist, palmPoint, side});
+    arms.push({shoulder:arm, elbow, wrist, palmPoint, side, hand:addHand(wrist,side,skin,plain,{size:1.12})});
   }
   if (typeof document !== 'undefined') addNumber(torso, player.number);
   const heightScale = player.height / 1.99;

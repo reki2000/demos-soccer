@@ -1,133 +1,256 @@
+// Supporters for both sports. Every person is one instance of a small body
+// whose vertex shader seats, stands, claps and waves it, so thousands of
+// people move without touching their matrices again.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lcg } from './seeded.js';
+import { damp } from './math.js';
 
-// Seated supporters for the football stands: rows with gaps for the stair
-// aisles; blocks alternate between the two teams' supporters.
-export function stadiumSeats(random) {
-  const people = [];
-  const block = (along, z) => Math.abs(Math.floor((along + 70) / 18) + (z > 0 ? 1 : 0)) % 2;
-  for (const side of [-1, 1]) {
-    for (let row = 0; row < 12; row++) {
-      for (let column = 0; column < 133; column++) {
-        if (column % 22 < 2 || random() < .07) continue;
-        const x = column - 66 + random() * .18, z = side * (44 + row * 1.2);
-        people.push({ x, y: 2 + row * .9, z, facing: side === 1 ? Math.PI : 0, block: block(x, z) });
-      }
-      for (let column = 0; column < 80; column++) {
-        if (column % 20 < 2 || random() < .08) continue;
-        const z = column - 40 + random() * .18;
-        people.push({ x: side * (62 + row * 1.2), y: 2 + row * .9, z, facing: side === 1 ? -Math.PI / 2 : Math.PI / 2, block: block(z, z) });
-      }
-    }
-  }
-  return people;
-}
+// Colour slots a vertex can take: shirt, skin, hair, trousers, scarf.
+const SHIRT = 0, SKIN = 1, HAIR = 2, LEGS = 3, SCARF = 4;
+const HIP = .47, SHOULDER = .93;
 
-// Instanced supporters (body, head, hair, arms, scarves) for both sports.
-// `colors` are the two teams' shirt colours; `seats(random)` lists
-// {x, y, z, facing, block} with block 0/1 choosing the supported team.
-export function createCrowd(colors, seats = stadiumSeats, seed = 1931) {
-  const group = new THREE.Group();
-  const random = lcg(seed);
-  const people = seats(random);
-  const count = people.length;
-  const mat = () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true });
-  // The crowd is ~4,300 instanced people and dominates the frame's
-  // triangle count, so every part uses the cheapest geometry that
-  // still reads at stand distance: open-ended cylinders (caps are
-  // never visible on seated people) and a detail-0 head.
-  const bodies = new THREE.InstancedMesh(new THREE.CylinderGeometry(.21, .17, .48, 6, 1, true), mat(), count);
-  const heads = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.13, 0), mat(), count);
-  const hair = new THREE.InstancedMesh(new THREE.SphereGeometry(.135, 5, 2, 0, Math.PI * 2, 0, Math.PI * .48), mat(), count);
-  const arms = new THREE.InstancedMesh(new THREE.CylinderGeometry(.052, .04, .40, 4, 1, true), mat(), count * 2);
-  arms.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  const scarves = new THREE.InstancedMesh(new THREE.BoxGeometry(.12, .32, .035), mat(), count);
-  group.add(bodies, heads, hair, arms, scarves);
-  const object = new THREE.Object3D();
-  const color = new THREE.Color();
-  const palette = [...colors, 0xf0e9d3, 0x263e45, 0xab5046, 0x607b9a, 0x839769, 0x343846, 0xd2ae61];
-  const skin = [0xe2b88d, 0xb98259, 0x835736, 0xf1cbb0, 0xa66d44];
-  const hairstyles = [0x252822, 0x614430, 0xa78653, 0x898d86];
-  const waving = [];
-  let scarfCount = 0;
-  let staticArm = count * 2;
+function part(geometry, slot, { stand = null, pivot = null } = {}) {
+  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+  const count = flat.attributes.position.count, position = flat.attributes.position;
+  const lift = new Float32Array(count * 3), limb = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
-    const p = people[i];
-    const scale = .8 + random() * .36;
-    const leaning = (random() - .5) * .18;
-    const block = p.block;
-    const shirt = random() < .39 ? colors[block] : palette[Math.floor(random() * palette.length)];
-    object.position.set(p.x, p.y, p.z);
-    object.rotation.set(leaning, p.facing, (random() - .5) * .08);
-    object.scale.set(scale, scale, scale * .7);
-    object.updateMatrix();
-    bodies.setMatrixAt(i, object.matrix);
-    bodies.setColorAt(i, color.set(shirt));
-    object.position.y = p.y + .38 * scale;
-    object.scale.setScalar(scale);
-    object.updateMatrix();
-    heads.setMatrixAt(i, object.matrix);
-    heads.setColorAt(i, color.set(skin[Math.floor(random() * skin.length)]));
-    object.position.y += .043 * scale;
-    object.scale.y *= .6 + random() * .6;
-    object.updateMatrix();
-    hair.setMatrixAt(i, object.matrix);
-    hair.setColorAt(i, color.set(hairstyles[Math.floor(random() * hairstyles.length)]));
-    object.position.set(p.x + Math.sin(p.facing) * .16, p.y, p.z + Math.cos(p.facing) * .16);
-    object.rotation.set(leaning, p.facing, 0);
-    if (random() < .3) {
-      // Some supporters stretch a scarf across the shoulders; others wear it.
-      const across = random() < .27;
-      object.rotation.z = across ? Math.PI/2 + leaning : leaning;
-      object.position.y += (across ? .27 : .04) * scale;
-      object.scale.set(scale,scale*(across ? 1.8 : 1),scale);
+    // `lift` is how each vertex travels when its owner gets up.
+    const move = stand ? stand(position.getX(i), position.getY(i), position.getZ(i)) : [0, .42, .12];
+    lift.set(move, i * 3);
+    limb.set(pivot ? [...pivot, slot] : [0, 0, 0, slot], i * 4);
+  }
+  const result = new THREE.BufferGeometry();
+  result.setAttribute('position', position);
+  result.setAttribute('normal', flat.attributes.normal);
+  result.setAttribute('lift', new THREE.BufferAttribute(lift, 3));
+  result.setAttribute('limb', new THREE.BufferAttribute(limb, 4));
+  return result;
+}
+
+// Thighs lie forward when seated and swing under the hips when standing.
+const thigh = (x, y, z) => { const reach = z + .11; return [0, .42 - reach, .12 - reach * .95]; };
+const shin = (x, y) => [0, y * .1, -.24];
+
+function bodyGeometry(near) {
+  const parts = [];
+  const sides = near ? 6 : 4, turn = near ? 0 : Math.PI / 4;
+  const cylinder = (top, bottom, height, n = sides) => new THREE.CylinderGeometry(top, bottom, height, n, 1, true).rotateY(turn);
+  parts.push(part(cylinder(.15, .155, .42).scale(1.2, 1, .72).translate(0, .69, -.08), SHIRT));
+  // Shoulders close the top of the torso and slope to the neck.
+  parts.push(part(cylinder(.055, .15, .085).scale(1.2, 1, .72).translate(0, .942, -.08), SHIRT));
+  const head = near ? new THREE.SphereGeometry(.108, 6, 4) : new THREE.OctahedronGeometry(.125, 0);
+  parts.push(part(head.scale(.9, 1.2, 1).translate(0, 1.115, -.05), SKIN));
+  const hair = near ? new THREE.SphereGeometry(.122, 6, 2, 0, Math.PI * 2, 0, Math.PI * .5) : new THREE.ConeGeometry(.14, .13, 4, 1, true);
+  parts.push(part(hair.scale(.92, 1.12, 1.02).rotateX(-.28).translate(0, near ? 1.14 : 1.215, -.066), HAIR));
+  for (const side of [-1, 1]) {
+    // Arms hang from the shoulder; the shader swings them about it.
+    const x = side * .205, still = { pivot: [x, SHOULDER, -.08] };
+    if (near) {
+      parts.push(part(cylinder(.07, .055, .42, 5).rotateX(-Math.PI / 2 + .04).translate(side * .09, HIP, .1), LEGS, { stand: thigh }));
+      parts.push(part(cylinder(.055, .04, .45, 4).translate(side * .09, .235, .29), LEGS, { stand: shin }));
+      // The forearm turns inward so clapping hands meet.
+      parts.push(part(cylinder(.05, .04, .25, 5).translate(x, SHOULDER - .125, -.08), SHIRT, still));
+      parts.push(part(cylinder(.036, .03, .25, 4).translate(0, -.125, 0).rotateZ(-side * .5)
+        .translate(x, SHOULDER - .245, -.08), SKIN, still));
+    } else {
+      parts.push(part(cylinder(.05, .035, .46, 3).translate(0, -.23, 0).rotateZ(-side * .2).translate(x, SHOULDER, -.08), SHIRT, still));
+    }
+  }
+  if (near) {
+    parts.push(part(cylinder(.1, .13, .07, 6).translate(0, .965, -.07), SCARF));
+    parts.push(part(new THREE.PlaneGeometry(.075, .3).translate(.06, .82, .055), SCARF));
+  } else {
+    parts.push(part(new THREE.PlaneGeometry(.3, .42).rotateX(-Math.PI / 2).translate(0, HIP + .05, .1), LEGS, { stand: thigh }));
+    parts.push(part(new THREE.PlaneGeometry(.28, .45).translate(0, .25, .31), LEGS, { stand: shin }));
+  }
+  const geometry = mergeGeometries(parts);
+  for (const piece of parts) piece.dispose();
+  return geometry;
+}
+
+const DECLARE = `
+attribute vec3 lift; attribute vec4 limb;
+attribute vec3 skinTone; attribute vec3 hairTone; attribute vec3 legTone; attribute vec4 mood;
+uniform float crowdTime; uniform vec2 crowdCheer; uniform vec2 crowdWave; uniform vec3 crowdBall; uniform vec3 crowdTeams[2];
+#include <common>`;
+// mood: phase, eagerness 0..1, supported team, light (negative: no scarf).
+const MOVE = `
+#include <begin_vertex>
+float ph = mood.x, cheer = mood.z < .5 ? crowdCheer.x : crowdCheer.y;
+float up = smoothstep(0., .45, cheer - (1. - mood.y) * .75);
+// The wave runs round the bowl: everyone rises as its crest passes.
+float seatAngle = atan(instanceMatrix[3].z, instanceMatrix[3].x);
+float crest = abs(mod(seatAngle - crowdWave.x + 9.42478, 6.28318) - 3.14159);
+up = max(up, crowdWave.y * smoothstep(.34, .12, crest) * step(.12, mood.y));
+float singing = step(.80, mood.y) * (1. - up);
+float rise = max(up, singing);
+transformed += lift * rise;
+float beat = sin(crowdTime * (5.6 + mood.y) + ph);
+transformed.y += up * abs(beat) * .10 * step(.3, limb.y + position.y);
+if (limb.x != 0.) {
+  float side = sign(limb.x);
+  float clapping = max(singing, smoothstep(.45, .6, sin(crowdTime * .33 + ph * 7.)) * (1. - up));
+  float swing = mix(mix(-.72, -1.15, clapping), -2.75 + .25 * beat, up);
+  float open = -up * (.3 + .1 * beat);
+  vec3 arm = position - limb.xyz;
+  float c = cos(swing), s = sin(swing);
+  arm.yz = mat2(c, s, -s, c) * arm.yz;
+  c = cos(side * open); s = sin(side * open);
+  arm.xy = mat2(c, s, -s, c) * arm.xy;
+  arm.x -= side * clapping * (.13 + .13 * sin(crowdTime * 10. + ph)) * length(arm);
+  transformed = limb.xyz + arm + lift * rise;
+  transformed.y += up * abs(beat) * .10;
+}
+// Heads and shoulders follow the ball; some lean over to a neighbour.
+vec3 toBall = transpose(mat3(instanceMatrix)) * (crowdBall - instanceMatrix[3].xyz);
+float turn = clamp(atan(toBall.x, max(toBall.z, .01)), -1.1, 1.1) * mix(.35, .8, smoothstep(.95, 1.05, position.y));
+turn = (turn + sin(crowdTime * .45 + ph * 5.) * .12) * smoothstep(.45, .75, position.y);
+float tc = cos(turn), ts = sin(turn);
+transformed.xz = mat2(tc, -ts, ts, tc) * transformed.xz;
+transformed.z += sin(crowdTime * .8 + ph) * .03 * max(0., position.y - .5);
+float sway = sin(crowdTime * .9 + ph * 3.) * .07 + singing * sin(crowdTime * 2.6) * .16;
+transformed.x += sway * max(0., position.y - .5);
+if (limb.w > 3.5 && mood.w < 0.) transformed = vec3(0., .7, 0.);`;
+const TINT = `
+#include <color_vertex>
+if (limb.w > 3.5) vColor.rgb = crowdTeams[int(mood.z + .5)];
+else if (limb.w > 2.5) vColor.rgb = legTone;
+else if (limb.w > 1.5) vColor.rgb = hairTone;
+else if (limb.w > .5) vColor.rgb = skinTone;
+// Bodies pack together: light fades towards the legs and the back rows.
+vColor.rgb *= abs(mood.w) * mix(.45, 1., smoothstep(.2, 1., position.y));`;
+
+function crowdMaterial(uniforms) {
+  const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  material.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', DECLARE)
+      .replace('#include <begin_vertex>', MOVE).replace('#include <color_vertex>', TINT);
+  };
+  material.customProgramCacheKey = () => 'crowd';
+  return material;
+}
+
+// Everyday clothes are mostly dark or neutral; the bright ones stand out.
+const CLOTHES = [0x23272e, 0x2e3a4a, 0x3c4046, 0x5b6067, 0x8b8f92, 0xd8d6cf, 0xefece4, 0x1d3a5f, 0x47607a,
+  0x5c3a32, 0x7a2f33, 0x66705a, 0x9b8a6d, 0xb9673f, 0xcaa652, 0x416d68, 0x6d5b7b];
+const TROUSERS = [0x20242b, 0x2b3648, 0x36445c, 0x4a4a48, 0x6b6250, 0x8f8672];
+const SKINS = [0xf1cbb0, 0xe2b88d, 0xd2a07a, 0xb98259, 0x8f5f3f, 0x5f3e2b];
+const HAIRS = [0x17181a, 0x252220, 0x3a2a20, 0x614430, 0xa78653, 0x8d8f8f, 0xc9c6bf];
+
+// `people` lists {x, y, z, facing, block, fan, far, light}: y is the tread
+// under the feet, block 0/1 the supported team, fan 0..1 how partisan.
+export function createCrowd(colors, people, seed = 1931) {
+  const random = lcg(seed), pick = list => list[Math.floor(random() * list.length)];
+  const group = new THREE.Group();
+  group.name = '観客';
+  const uniforms = {
+    crowdTime: { value: 0 }, crowdCheer: { value: new THREE.Vector2() },
+    crowdWave: { value: new THREE.Vector2() }, crowdBall: { value: new THREE.Vector3() },
+    crowdTeams: { value: colors.map(c => new THREE.Color(c)) },
+  };
+  const material = crowdMaterial(uniforms);
+  // Sectors around the bowl keep off-screen supporters out of the frame.
+  const sectors = new Map();
+  for (const person of people) {
+    const angle = Math.floor((Math.atan2(person.z, person.x) / Math.PI + 1) * 6);
+    const key = `${angle}|${person.far ? 1 : 0}`;
+    if (!sectors.has(key)) sectors.set(key, []);
+    sectors.get(key).push(person);
+  }
+  const shapes = [bodyGeometry(true), bodyGeometry(false)];
+  const object = new THREE.Object3D(), color = new THREE.Color();
+  const meshes = [];
+  for (const [key, members] of sectors) {
+    const base = shapes[Number(key.at(-1))], count = members.length;
+    const geometry = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'lift', 'limb']) geometry.setAttribute(name, base.attributes[name]);
+    const tones = ['skinTone', 'hairTone', 'legTone'].map(name => {
+      const attribute = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+      geometry.setAttribute(name, attribute);
+      return attribute;
+    });
+    const mood = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
+    geometry.setAttribute('mood', mood);
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    members.forEach((p, i) => {
+      const fan = p.fan ?? .4, supporter = random() < fan;
+      const size = .88 + random() * .2;
+      object.position.set(p.x, p.y, p.z);
+      object.rotation.set(0, p.facing, 0);
+      object.scale.set(size * (.92 + random() * .22), size, size);
       object.updateMatrix();
-      scarves.setMatrixAt(scarfCount,object.matrix);
-      scarves.setColorAt(scarfCount,color.set(colors[block]));
-      scarfCount++;
-    }
-    const cheer = random() < .17;
-    for (let side = -1; side <= 1; side += 2) {
-      // Pack moving arms at the start so each refresh uploads one small range.
-      const animated = cheer && i % 4 === 0;
-      const index = animated ? waving.length : --staticArm;
-      const raised = cheer ? side * (1.7 + random() * .6) : side * .22;
-      const pose = {
-        index, x: p.x + Math.cos(p.facing) * side * .2 * scale,
-        y: p.y + .17 * scale, z: p.z - Math.sin(p.facing) * side * .2 * scale,
-        facing: p.facing, raised, scale, phase: random() * Math.PI * 2,
-      };
-      setArm(arms, object, pose, raised);
-      arms.setColorAt(index, color.set(shirt));
-      if (animated) waving.push(pose);
-    }
+      mesh.setMatrixAt(i, object.matrix);
+      mesh.setColorAt(i, color.set(supporter ? colors[p.block] : pick(CLOTHES)));
+      [SKINS, HAIRS, TROUSERS].forEach((list, k) => {
+        color.set(pick(list));
+        tones[k].setXYZ(i, color.r, color.g, color.b);
+      });
+      const light = (p.light ?? 1) * (.86 + random() * .22);
+      const scarf = random() < (supporter ? .4 : .04);
+      mood.setXYZW(i, random() * 6.283, Math.min(.999, random() * (.75 + fan * .25)), p.block, scarf ? light : -light);
+    });
+    mesh.computeBoundingSphere();
+    mesh.boundingSphere.radius += 1;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    meshes.push(mesh);
   }
-  scarves.count = scarfCount;
-  return { group, arms, waving, object, elapsed: 0 };
+  return { group, meshes, uniforms, count: people.length, score: null, cheer: [0, 0] };
 }
 
-const armOffset = new THREE.Vector3();
-function setArm(arms, object, pose, angle) {
-  object.rotation.set(0, pose.facing, angle);
-  const offset = armOffset.set(0, -.2 * pose.scale, 0).applyEuler(object.rotation);
-  object.position.set(pose.x + offset.x, pose.y + offset.y, pose.z + offset.z);
-  object.scale.setScalar(pose.scale);
-  object.updateMatrix();
-  arms.setMatrixAt(pose.index, object.matrix);
+const WAVE_EVERY = 48, WAVE_FIRST = 20, WAVE_TIME = 13;
+
+// Goals lift the scorers' supporters off their seats and a celebration keeps
+// them up; `tension` [team 0, team 1] brings them forward for a chance. Heads
+// follow the ball, and now and then a wave goes round.
+export function animateCrowd(crowd, dt, { score = null, celebrating = -1, strength = 1, tension = [0, 0], ball = null } = {}) {
+  const time = crowd.uniforms.crowdTime.value += dt;
+  if (ball) crowd.uniforms.crowdBall.value.lerp(ball, damp(dt, 4));
+  const lap = (time + WAVE_EVERY - WAVE_FIRST) % WAVE_EVERY / WAVE_TIME;
+  const wave = crowd.uniforms.crowdWave.value;
+  wave.set(lap * Math.PI * 4, time > WAVE_FIRST && lap < 1 ? Math.min(1, lap * 8, (1 - lap) * 8) : 0);
+  const level = crowd.uniforms.crowdCheer.value;
+  for (const team of [0, 1]) {
+    if (score && crowd.score && score[team] > crowd.score[team]) crowd.cheer[team] = 2.6;
+    crowd.cheer[team] = Math.max(0, crowd.cheer[team] - dt);
+    const target = celebrating === team ? 1 : Math.max(Math.min(strength, crowd.cheer[team]), tension[team]);
+    const now = level.getComponent(team);
+    level.setComponent(team, now + (target - now) * damp(dt, target > now ? 5 : 1.3));
+  }
+  if (score) crowd.score = [...score];
 }
 
-export function animateCrowd(crowd, dt) {
-  crowd.elapsed += dt;
-  // The wave is a slow sway; refreshing the arm matrices at 12 Hz is
-  // indistinguishable from every frame and avoids re-uploading the
-  // whole arms instance buffer (8,500+ matrices) 60 times a second.
-  crowd.armAcc = (crowd.armAcc ?? 0) + dt;
-  if (crowd.armAcc < 1 / 12) return;
-  crowd.armAcc = 0;
-  for (const pose of crowd.waving) {
-    setArm(crowd.arms, crowd.object, pose, pose.raised + Math.sin(crowd.elapsed * 2 + pose.phase) * .15);
-  }
-  crowd.arms.instanceMatrix.clearUpdateRanges();
-  crowd.arms.instanceMatrix.addUpdateRange(0, crowd.waving.length * 16);
-  crowd.arms.instanceMatrix.needsUpdate = true;
+// Big supporter flags held up in the partisan ends.
+export function createFlags(colors, spots) {
+  const group = new THREE.Group();
+  group.name = '応援旗';
+  const time = { value: 0 };
+  const cloth = new THREE.PlaneGeometry(1.7, 1.1, 8, 6).translate(.85, 0, 0);
+  const stripe = new Float32Array(cloth.attributes.position.count);
+  for (let i = 0; i < stripe.length; i++) stripe[i] = Math.abs(cloth.attributes.position.getY(i)) < .1 ? 1 : 0;
+  cloth.setAttribute('stripe', new THREE.BufferAttribute(stripe, 1));
+  const material = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.flagTime = time;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', 'attribute float stripe; uniform float flagTime;\n#include <common>')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float ph = instanceMatrix[3].x * 1.7 + instanceMatrix[3].z;
+        transformed.z += sin(position.x * 4. - flagTime * 6. + ph) * .16 * position.x;
+        float tilt = sin(flagTime * 1.9 + ph) * .55; float c = cos(tilt), s = sin(tilt);
+        transformed.y += 1.2; transformed.xy = mat2(c, s, -s, c) * transformed.xy;`)
+      .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = mix(vColor.rgb, vec3(.86), stripe);');
+  };
+  const flags = new THREE.InstancedMesh(cloth, material, spots.length);
+  const object = new THREE.Object3D(), color = new THREE.Color();
+  spots.forEach((spot, i) => {
+    object.position.set(spot.x, spot.y + 1.5, spot.z);
+    object.rotation.set(0, spot.facing, 0);
+    object.updateMatrix();
+    flags.setMatrixAt(i, object.matrix);
+    flags.setColorAt(i, color.set(colors[spot.block]));
+  });
+  group.add(flags);
+  return { group, update(dt) { time.value += dt; } };
 }
