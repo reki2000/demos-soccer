@@ -11,14 +11,17 @@ export function strideFrequency(speed) {
 export function bodyLean(speed, turnRate = 0, accel = 0) {
   const run = smoothstep(speed / .8);
   return {
-    pitch: clamp(accel, -7, 7) * .014 * run,
-    roll: -clamp(turnRate, -3, 3) * (.012 + Math.min(speed, 6) * .006) * run,
+    pitch: clamp(accel, -7, 7) * .026 * run,
+    roll: -clamp(turnRate, -3, 3) * (.015 + Math.min(speed, 6.5) * .011) * run,
   };
 }
 
 export function strideTempo(p) {
   const stature=p.profile?.height??180;
-  return clamp(1+(180-stature)*.0035+clamp(p.accel||0,-4,6)*.016,.86,1.18);
+  // Side-steps and backpedalling use shorter, quicker steps than a run; so
+  // does close control, where every other step has to meet the ball.
+  const quick=1+.45*(p.sidestep||0)+.16*(p.closeControl||0);
+  return clamp(1+(180-stature)*.0035+clamp(p.accel||0,-4,6)*.016,.86,1.18)*quick;
 }
 
 export function gaitPose(phase, speed, scale = 1, tempo = 1) {
@@ -51,7 +54,7 @@ export function gaitPose(phase, speed, scale = 1, tempo = 1) {
       z = u * u * u * -reach + 3 * u * u * t * (-reach - .1 * moving)
         + 3 * u * t * t * (reach + .18 * moving) + t * t * t * reach;
       pitch = (.52 * (1 - smoothstep(t)) - .12 * smoothstep(t) + .32 * Math.sin(t * Math.PI)) * moving;
-      const clearance = Math.sin(t * Math.PI) * (.12 + .25 * sprint) * moving;
+      const clearance = Math.sin(t * Math.PI) * (.10 + .33 * sprint) * moving;
       y = .095 + clearance + Math.max(0, Math.sin(pitch)) * .19 + Math.max(0, -Math.sin(pitch)) * .065;
     }
     return { z, y, pitch, stance, progress: t };

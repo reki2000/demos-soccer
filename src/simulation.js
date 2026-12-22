@@ -1,5 +1,7 @@
 import { clamp, smoothstep, angleDelta, damp, trackSpeed, arcPoint } from './math.js';
-import {gloveReach} from './keeper.js';
+import {gloveReach,keeperHold} from './keeper.js';
+import { isDown, flightPoint, descentPoint, leapLead, startLeap, updateLeap, startDive, updateDive, endDive, diveLeft,
+  startFall, updateFall, idleTick } from './player-actions.js';
 import { strideFrequency,strideTempo } from './gait.js';
 
 function receivingAngle(vx, vz, direction, opening) {
@@ -22,6 +24,19 @@ export const formations={
  '4-4-2':[[-49,0],[-32,-24],[-34,-8],[-34,8],[-32,24],[-10,-25],[-14,-8],[-14,8],[-10,25],[14,-11],[14,11]],
  '3-5-2':[[-49,0],[-33,-20],[-36,0],[-33,20],[-9,-28],[-14,-13],[-18,0],[-14,13],[-9,28],[14,-10],[14,10]]
 };
+
+// How a scorer celebrates once clear of the box, and how the beaten side takes it.
+const CELEBRATIONS = ['kneeSlide', 'leap', 'airplane', 'sky', 'fists'];
+const DEJECTION = ['handsOnHead', 'handsOnHips', 'headDown', 'bentOver'];
+// How much of the way to the next touch the ball is ahead of the runner:
+// tight control rolls evenly, a knock-on is struck hard and then slows.
+const DRIBBLE = { close: { cycles: .4, push: 1.35 }, carry: { cycles: .8, push: 1.75 }, sprint: { cycles: 1.3, push: 2.3 } };
+const FEINTS = [ // indices are read by posePlayer
+  { name: 'シザースで揺さぶる', duration: .62 },
+  { name: '体の揺れで逆を取る', duration: .50 },
+  { name: 'ルーレットでかわす', duration: .82 },
+  { name: '足裏でボールを引いて外す', duration: .60 },
+];
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // Gravity, a damped bounce on the turf, then rolling or air drag.
@@ -72,6 +87,7 @@ export class Match {
     this.players = Array.from({ length: 22 }, (_, id) => ({
       id, team: id < 11 ? 0 : 1, slot: id % 11, turnRate: 0, phase: id * .8, decisionIn: this.random() * 1.4,
       pace: .91 + this.random() * .18, personality: this.random(), actionDuration: 0, keeperReach: 0, keeperDive: 0,
+      feintCooldown: this.random() * 3,
     }));
     this.kickoff(0);
   }
@@ -85,33 +101,85 @@ export class Match {
       p.decisionIn = .15 + this.random() * 1.25;
       p.tackleCooldown = 0;
     }
-    this.duel = null;
-    this.control = null;
-    this.loose = null;
-    this.setPiece = null;
+    this.dropPlay();
     this.lastTouch = team;
     this.owner = this.players[team * 11 + 9];
     this.lastTouchPlayer = this.owner.id;
     this.ball = { x: 0, z: 0, y: .15 };
-    this.flight = null;
     this.cooldown = 1.2;
   }
 
   haltPlayers() {
-    for (const p of this.players) Object.assign(p, { running: 0, speed: 0, vx: 0, vz: 0, action: 'idle', actionTime: 0,
-      jump: 0, contest: 0, fall: null, fallAmount: 0, fallRecover: 0 });
+    for (const p of this.players) {
+      this.standStill(p);
+      endDive(p);
+      Object.assign(p, { jump: 0, jumpPhase: 0, leap: null, slideTime: 0, coastX: 0, coastZ: 0,
+        ready: 0, closeControl: 0, sidestep: 0, accel: 0, turnRate: 0, fall: null, fallTime: 0, fallAmount: 0, fallRecover: 0 });
+    }
   }
 
+  standStill(p) {
+    Object.assign(p, { running: 0, speed: 0, vx: 0, vz: 0, action: 'idle', actionTime: 0, contest: 0, emote: null, emoteTime: 0,
+      spin: 0, burst: 0, touchIn: null, holding: false });
+  }
+
+  dropPlay() {
+    this.owner = this.flight = this.loose = this.duel = this.control = null;
+    this.setPiece = this.dribble = this.feint = this.strike = null;
+  }
+
+  // The whistle: play is dead, but bodies keep their momentum, land their
+  // jumps and finish their dives instead of freezing mid-stride.
   stopForRestart(type, team, seconds, spot = null) {
     this.pause = seconds;
     this.restart = { type, team, spot };
-    this.loose = null;
-    this.setPiece = null;
-    this.owner = null;
-    this.flight = null;
-    this.duel = null;
-    this.control = null;
-    this.haltPlayers();
+    this.dropPlay();
+    for (const p of this.players) {
+      const { vx = 0, vz = 0, speed = 0, running = 0 } = p;
+      const sliding = p.slideTime > 0 || p.action === 'slideup';
+      this.standStill(p);
+      if (sliding) { p.slideTime = 0; this.animateAction(p, 'slideup', .95); }
+      else if (!p.dive) Object.assign(p, { coastX: vx, coastZ: vz, speed, running });
+    }
+  }
+
+  updatePause(dt) {
+    const { type, spot } = this.restart;
+    const walker = spot && type !== 'halftime' && this.setPieceTaker(type, this.restart.team, spot);
+    for (const p of this.players) {
+      idleTick(p, dt);
+      if (isDown(p)) continue;
+      const coast = Math.hypot(p.coastX || 0, p.coastZ || 0);
+      if (p === walker && coast < 1.5) {
+        this.walkTo(p, spot, 4.2, dt);
+        p.animTime -= dt;
+      } else if (coast > .12) {
+        const step = Math.min(dt, .1);
+        p.x = clamp(p.x + p.coastX * step, -51, 51);
+        p.z = clamp(p.z + p.coastZ * step, -33.5, 33.5);
+        const keep = Math.exp(-dt * 2.6);
+        p.coastX *= keep; p.coastZ *= keep;
+        p.speed = coast * keep;
+        p.running = clamp(p.speed / 4, 0, 1);
+        p.phase += dt * Math.PI * 2 * strideFrequency(p.speed) * strideTempo(p);
+      } else {
+        p.coastX = p.coastZ = 0;
+        p.speed = p.running = 0;
+        this.turnTo(p, this.restart.spot ?? this.ball, dt, 2.5);
+      }
+    }
+  }
+
+  turnTo(p, point, dt, rate) {
+    const dx = point.x - p.x, dz = point.z - p.z;
+    if (Math.hypot(dx, dz) > .5) p.angle += clamp(angleDelta(Math.atan2(dx, dz), p.angle) * damp(dt, rate), -6 * dt, 6 * dt);
+  }
+
+  gesture(p, emote, seconds) {
+    if (!p || isDown(p)) return;
+    this.animateAction(p, 'emote', seconds);
+    p.emote = emote;
+    p.emoteTime = 0;
   }
 
   resumeRestart() {
@@ -144,17 +212,24 @@ export class Match {
     this.lastTouch = p.team;
     this.lastTouchPlayer = p.id;
     this.loose = null;
-    if (!header && p.action !== 'throw') {
-      this.animateAction(p, 'kick', .35);
-      p.kickRelease = { x: p.x, z: p.z, angle: p.angle, ballX: this.ball.x, ballZ: this.ball.z };
-    }
+    this.dribble = this.feint = this.strike = null;
+    p.touchIn = null;
+    p.holding = false;
+    p.spin = 0;
     const length = Math.hypot(tx - this.ball.x, tz - this.ball.z);
+    if (!header && !['throw', 'bowl'].includes(p.action)) {
+      p.kickPower = shot ? 1 : clamp((length - 16) / 26, 0, .8);
+      this.animateAction(p, 'kick', .35 + .2 * p.kickPower);
+      p.kickRelease = { x: p.x, z: p.z, angle: p.angle, ballX: this.ball.x, ballZ: this.ball.z, ballY: this.ball.y };
+    }
     const peak = header ? .15 : shot ? .7 + length * .035 : length > 20 ? Math.min(9, 1.8 + (length - 20) * .25) : .3 + length * .025;
     this.flight = {
       from: p.team, passer: p.id, target: shot ? null : target.id,
       x: this.ball.x, z: this.ball.z, tx, tz, progress: 0,
       duration: length / (shot ? (header ? 21 : 31) : peak > 2.5 ? 18 : 24),
       startY: this.ball.y, peak, lofted: peak > 2.5, shot, header, speculative: through > 0,
+      // The receiver either attacks a lofted ball in the air or lets it drop to the chest.
+      settle: peak > 2.5 && this.random() < .5,
     };
     if (header) {
       // A header redirects only part of the incoming energy; gravity then brings it down.
@@ -175,10 +250,11 @@ export class Match {
 
   update(dt) {
     if (this.ended || !Number.isFinite(dt) || dt <= 0) return;
-    this.updateFalls(dt);
+    this.updateBodies(dt);
     if (this.celebration) { this.updateCelebration(dt); return; }
     if (this.pause > 0) {
       this.pause = Math.max(0, this.pause - dt);
+      this.updatePause(dt);
       if (this.pause === 0) this.resumeRestart();
       return;
     }
@@ -211,19 +287,11 @@ export class Match {
     if (!this.pause) this.checkBoundary();
   }
 
-  updateFalls(dt) {
+  updateBodies(dt) {
     for (const p of this.players) {
-      if (!p.fall) continue;
-      p.fall.elapsed += dt;
-      const t = p.fall.elapsed;
-      p.fallAmount = t < .55 ? smoothstep(t / .55) : t < 1.8 ? 1 : 1 - smoothstep((t - 1.8) / 1.4);
-      p.fallRecover = clamp((t - 1.8) / 1.4, 0, 1);
-      p.speed = p.running = 0;
-      if (t >= 3.2) {
-        p.fall = null;
-        p.fallAmount = p.fallRecover = 0;
-        p.action = 'idle';
-      }
+      updateFall(p, dt);
+      updateDive(p, dt);
+      updateLeap(p, dt);
     }
   }
 
@@ -255,22 +323,38 @@ export class Match {
     // "target" kept escaping sideways and scorers drifted diagonally
     // toward the touchline instead of running a celebration line.
     const target = { x: this.direction(team) * 46.5, z: laneSide * 29 };
-    this.celebration = { team, restartingTeam, scorer: scorer.id, friends, elapsed: 0, phase: 'celebrate', laneSide, target, velocity };
+    const style = CELEBRATIONS[Math.min(CELEBRATIONS.length - 1, Math.floor(this.random() * CELEBRATIONS.length))];
+    this.celebration = { team, restartingTeam, scorer: scorer.id, friends, elapsed: 0, phase: 'celebrate', laneSide, target, velocity, style };
     scorer.action = 'celebrate';
+    for (const p of this.players) {
+      p.emoteTime = 0;
+      if (p.team === team) p.emote = p === scorer ? (style === 'kneeSlide' ? 'fists' : style) : p.id % 2 ? 'fists' : 'cheer';
+      else p.emote = p.slot === 0 ? 'despair' : DEJECTION[p.id % DEJECTION.length];
+      p.emoteDelay = p === scorer ? .12 : p.team === team ? .15 + p.personality * .35 : .4 + p.personality * .9;
+    }
+  }
+
+  // Emotes start a beat after the ball goes in, each player in their own time.
+  updateEmote(p, dt) {
+    if (p.emoteDelay > 0) p.emoteDelay -= dt;
+    else if (p.emote && !isDown(p)) p.emoteTime += dt;
   }
 
   walkTo(p, target, speed, dt) {
     const dx = target.x - p.x, dz = target.z - p.z, gap = Math.hypot(dx, dz);
-    const move = Math.min(gap, speed * dt);
-    p.speed = dt > 0 ? move / dt : 0;
+    p.animTime = (p.animTime || 0) + dt;
+    if (isDown(p)) return false;
+    // Set off and pull up over a few strides rather than instantly.
+    const pace = Math.min(speed, Math.max(p.speed || 0, 1.3) + 7 * dt, gap * 3 + .6);
+    const move = Math.min(gap, pace * dt);
+    trackSpeed(p, dt > 0 ? move / dt : 0, dt);
     p.running = clamp(p.speed / 4, 0, 1);
     if (gap > .001) {
       p.x += dx / gap * move;
       p.z += dz / gap * move;
-      p.angle = Math.atan2(dx, dz);
+      if (gap > .3 && p.strideDirection !== -1) p.angle += clamp(angleDelta(Math.atan2(dx, dz), p.angle) * damp(dt, 9), -8 * dt, 8 * dt);
     }
     p.phase += dt * Math.PI * 2 * strideFrequency(p.speed)*strideTempo(p);
-    p.animTime = (p.animTime || 0) + dt;
     return gap < .25;
   }
 
@@ -291,42 +375,38 @@ export class Match {
           v.vz *= .3;
         }
       }
-      const arrived = this.walkTo(scorer, c.target, 2.6, dt);
-      if (arrived) { scorer.speed = 0; scorer.running = 0; }
-      scorer.action = 'celebrate';
-      scorer.jump = 0;
+      this.updateScorer(c, scorer, dt);
       for (const p of this.players) {
+        this.updateEmote(p, dt);
         if (p === scorer) continue;
         const index = c.friends.indexOf(p.id);
-        if (index >= 0) {
-          const side = index === 0 ? 1.05 : index === 1 ? -1.1 : 1.6;
-          const behind = index === 0 ? .05 : index === 1 ? -.4 : -1.3;
-          const target = {
-            x: scorer.x + Math.cos(scorer.angle) * side + Math.sin(scorer.angle) * behind,
-            z: scorer.z - Math.sin(scorer.angle) * side + Math.cos(scorer.angle) * behind,
-          };
-          this.walkTo(p, target, 6.2, dt);
-          if (distance(p, scorer) < 2.4) {
-            p.angle = scorer.angle;
-            p.action = index === 0 ? 'highfive' : 'celebrate';
-          }
-        } else if (p.team !== c.team) {
-          this.walkTo(p, this.restartPosition(p, c.restartingTeam), 3, dt);
+        if (index >= 0) this.joinScorer(c, p, scorer, index, dt);
+        else if (p.team === c.team) {
+          // The rest jog over and stop a few metres short; the keeper celebrates alone.
+          if (p.slot === 0 || distance(p, scorer) < 4.5 + p.slot * .4) { this.standDown(p, dt); this.turnTo(p, scorer, dt, 5); }
+          else this.walkTo(p, scorer, 4.2 * p.pace, dt);
+          p.action = 'celebrate';
+        } else {
+          p.action = 'dejected';
+          const trudge = c.elapsed > 1.2 + p.personality * 1.6 && p.slot !== 0;
+          if (trudge) this.walkTo(p, this.restartPosition(p, c.restartingTeam), 1.35 + p.personality * .4, dt);
+          else this.standDown(p, dt);
         }
       }
-      if (c.elapsed >= 5.5) {
+      if (c.elapsed >= 6.4) {
         c.phase = 'return';
         c.elapsed = 0;
         this.ball = { x: 0, z: 0, y: .15 };
-        this.players.forEach(p => { p.action = 'idle'; p.jump = 0; });
+        this.players.forEach(p => { p.action = 'idle'; p.emote = null; p.emoteTime = 0; });
       }
       return;
     }
     let allReady = true;
     for (const p of this.players) {
-      const ready = this.walkTo(p, this.restartPosition(p, c.restartingTeam), 5.8 * p.pace, dt);
+      const spot = this.restartPosition(p, c.restartingTeam);
+      const ready = this.walkTo(p, spot, clamp(distance(p, spot) * .28, 2.2, 5.8) * p.pace, dt);
       if (!ready) allReady = false;
-      if (p.slot === 0) p.angle = Math.atan2(this.direction(p.team), 0);
+      if (ready) this.turnTo(p, { x: p.x + this.direction(p.team) * 5, z: p.z }, dt, 5);
     }
     if (allReady) {
       const team = c.restartingTeam;
@@ -337,11 +417,77 @@ export class Match {
     }
   }
 
+  standDown(p, dt) {
+    const speed = Math.max(0, (p.speed || 0) - 9 * dt);
+    if (speed > 0 && !isDown(p)) {
+      p.x = clamp(p.x + Math.sin(p.angle) * speed * dt, -52, 52);
+      p.z = clamp(p.z + Math.cos(p.angle) * speed * dt, -33.5, 33.5);
+      p.phase += dt * Math.PI * 2 * strideFrequency(speed) * strideTempo(p);
+    }
+    trackSpeed(p, speed, dt);
+    p.running = clamp(speed / 4, 0, 1);
+    p.animTime = (p.animTime || 0) + dt;
+  }
+
+  updateScorer(c, scorer, dt) {
+    const t = c.elapsed;
+    scorer.action = 'celebrate';
+    const toCorner = distance(scorer, c.target);
+    // Sprint away first, then the set piece of the celebration.
+    if (c.style === 'kneeSlide' && !c.slideAt && (t > 2 || toCorner < 7)) {
+      c.slideAt = t; c.slideSpeed = Math.max(4.6, scorer.speed);
+      scorer.emote = 'kneeSlide'; scorer.emoteTime = 0; scorer.emoteDelay = 0;
+    }
+    if (c.slideAt) {
+      const s = t - c.slideAt;
+      c.slideSpeed *= Math.exp(-dt * (s < .25 ? .8 : 2.1));
+      scorer.x = clamp(scorer.x + Math.sin(scorer.angle) * c.slideSpeed * dt, -51.5, 51.5);
+      scorer.z = clamp(scorer.z + Math.cos(scorer.angle) * c.slideSpeed * dt, -33, 33);
+      scorer.speed = scorer.running = scorer.accel = 0;
+      scorer.animTime = (scorer.animTime || 0) + dt;
+      return;
+    }
+    if (c.style === 'leap' && scorer.emoteTime > 1.9) {
+      this.standDown(scorer, dt);
+      if (!c.leapt && scorer.emoteTime > 2.2) { c.leapt = true; startLeap(scorer, .55); }
+      // Turn once in the air, to land with the back to where the run was going.
+      scorer.spin = Math.PI * smoothstep((scorer.jumpPhase - 1) / .95) * (scorer.jumpPhase >= 1 ? 1 : 0);
+      if (c.leapt && !scorer.leap && !c.turned) { c.turned = true; scorer.angle += Math.PI; }
+      if (c.turned) scorer.spin = 0;
+      return;
+    }
+    if (c.arrived || toCorner < .4 || (c.style === 'sky' && t > 4.3)) {
+      c.arrived = true;
+      this.standDown(scorer, dt);
+      this.turnTo(scorer, { x: scorer.x + this.direction(c.team) * 2, z: scorer.z + c.laneSide * 4 }, dt, 4);
+    } else this.walkTo(scorer, c.target, (t < 1.8 ? 6 : 4.6) * scorer.pace, dt);
+  }
+
+  joinScorer(c, p, scorer, index, dt) {
+    const settled = scorer.speed < .6 && c.elapsed > 1.5;
+    const down = scorer.emote === 'kneeSlide';
+    const side = settled && !down ? [.50, -.52, .95][index] : [1.05, -1.1, 1.6][index];
+    const behind = settled && !down ? [-.12, -.1, -.75][index] : [.05, -.4, -1.3][index];
+    const spot = {
+      x: scorer.x + Math.cos(scorer.angle) * side + Math.sin(scorer.angle) * behind,
+      z: scorer.z - Math.sin(scorer.angle) * side + Math.cos(scorer.angle) * behind,
+    };
+    this.walkTo(p, spot, 6.6, dt);
+    const near = distance(p, scorer) < 2.4;
+    let emote = p.id % 2 ? 'fists' : 'cheer', action = 'celebrate';
+    if (near && index === 0 && !settled) { emote = 'highfive'; action = 'highfive'; }
+    else if (near && settled && index < 2 && !down) emote = 'hug';
+    if (near) {
+      if (settled) this.turnTo(p, scorer, dt, 6);
+      else p.angle += angleDelta(scorer.angle, p.angle) * damp(dt, 6);
+      if (settled && index === 2 && !p.leap && this.random() < dt * 1.6) startLeap(p, .22);
+    }
+    if (p.emote !== emote) { p.emote = emote; p.emoteTime = 0; }
+    p.action = action;
+  }
+
   releaseLoose(vx, vz, vy, team) {
-    this.owner = null;
-    this.flight = null;
-    this.control = null;
-    this.duel = null;
+    this.dropPlay();
     this.lastTouch = team;
     this.loose = { vx, vz, vy, age: 0 };
     for (const p of this.players) p.decisionIn = Math.min(p.decisionIn, .2);
@@ -353,7 +499,7 @@ export class Match {
     rollBall(this.ball, loose, dt, .38, 1.1, .1);
     if (this.checkBoundary()) return;
     if (loose.age < .22 || this.ball.y > .9) return;
-    const winner = byDistance(this.players.filter(p => distance(p, this.ball) < 1.15), this.ball)[0];
+    const winner = byDistance(this.players.filter(p => !isDown(p) && distance(p, this.ball) < 1.15), this.ball)[0];
     if (winner) this.startControl(winner, this.ball.y > .65 ? 'cushion' : 'foot');
   }
 
@@ -380,14 +526,26 @@ export class Match {
       this.stopForRestart('corner', attacking, 1.5, { x: end * 52, z: (b.z < 0 ? -1 : 1) * 33.5 });
       this.onEvent('CORNER KICK', 'コーナーキック');
     } else {
-      this.stopForRestart('goalKick', defending, 1.5);
+      const shooter = this.flight?.shot || this.flight?.header ? this.players[this.lastTouchPlayer] : null;
+      this.stopForRestart('goalKick', defending, 1.5, { x: end * 47, z: 0 });
+      // So close: the shooter cannot believe it.
+      this.gesture(shooter, shooter?.id % 2 ? 'handsOnHead' : 'handsOnHips', 1.4);
       this.onEvent('GOAL KICK', 'ゴールキック');
     }
     return true;
   }
 
+  setPieceTaker(type, team, spot) {
+    return type === 'goalKick' ? this.players[team * 11]
+      : byDistance(this.players.filter(p => p.team === team && p.slot !== 0), spot)[0];
+  }
+
   beginSetPiece(type, team, spot) {
-    const taker = type === 'goalKick' ? this.players[team * 11] : byDistance(this.players.filter(p => p.team === team && p.slot !== 0), spot)[0];
+    const taker = this.setPieceTaker(type, team, spot);
+    endDive(taker);
+    taker.action = 'idle';
+    taker.emote = null;
+    taker.speed = taker.running = 0;
     taker.x = spot.x;
     taker.z = spot.z;
     taker.vx = taker.vz = 0;
@@ -422,14 +580,23 @@ export class Match {
     const piece = this.setPiece;
     const p = this.players[piece.player];
     piece.elapsed += dt;
+    for (const q of this.players) {
+      if (q === p) continue;
+      idleTick(q, dt);
+      if (isDown(q)) continue;
+      this.standDown(q, dt);
+      q.animTime -= dt;
+      this.turnTo(q, piece.spot, dt, 3);
+      q.ready = Math.max(q.ready || 0, clamp(1 - distance(q, piece.spot) / 26, 0, .8));
+    }
     p.actionTime = Math.max(0, piece.duration - piece.elapsed);
     if (piece.type !== 'throwIn') {
       this.ball = { x: piece.spot.x, z: piece.spot.z, y: .15 };
       p.action = 'idle';
       if (piece.phase === 'retreat') {
-        const ready = this.walkTo(p, piece.back, 1.6, dt);
-        p.angle = Math.atan2(piece.direction.x, piece.direction.z);
         p.strideDirection = -1;
+        const ready = this.walkTo(p, piece.back, 1.6, dt);
+        p.angle += angleDelta(Math.atan2(piece.direction.x, piece.direction.z), p.angle) * damp(dt, 8);
         if (ready) { piece.phase = 'set'; piece.elapsed = 0; }
         return;
       }
@@ -439,9 +606,10 @@ export class Match {
         if (piece.elapsed >= .3) { piece.phase = 'runup'; piece.elapsed = 0; }
         return;
       }
-      const plant = { x: piece.spot.x - piece.direction.x * .38, z: piece.spot.z - piece.direction.z * .38 };
-      const ready = this.walkTo(p, plant, 3.6, dt);
+      const plant = { x: piece.spot.x - piece.direction.x * .3, z: piece.spot.z - piece.direction.z * .3 };
+      const ready = this.walkTo(p, plant, 4.4, dt);
       if (!ready) return;
+      p.angle = Math.atan2(piece.direction.x, piece.direction.z);
     }
     if (piece.type === 'throwIn') {
       const t = clamp(piece.elapsed / piece.duration, 0, 1);
@@ -468,7 +636,7 @@ export class Match {
       this.flight.throwIn = true;
     }
     if (piece.type === 'corner') { this.flight.peak = Math.max(3.5, this.flight.peak); this.flight.lofted = true; }
-    this.animateAction(p, piece.type === 'throwIn' ? 'throw' : 'kick', .3);
+    if (piece.type === 'throwIn') { this.animateAction(p, 'throw', .8); p.actionTime = .16; } // follow through
     p.decisionIn = 0;
     p.strideDirection = 1;
   }
@@ -483,7 +651,9 @@ export class Match {
       return { x: ball.x + this.loose.vx * .25, z: ball.z + this.loose.vz * .25, role: 'recover' };
     }
     if (this.flight?.target === p.id) {
-      return { x: this.flight.tx, z: this.flight.tz, role: 'receive' };
+      const f = this.flight;
+      const spot = f.lofted && !f.header ? descentPoint(f, f.settle ? 1.35 : 2.2) : { x: f.tx, z: f.tz };
+      return { x: spot.x, z: spot.z, role: 'receive' };
     }
     if (p.slot === 0) {
       return { x: -49 * dir, z: clamp(ball.z * .25, -5, 5), role: 'keeper' };
@@ -548,11 +718,11 @@ export class Match {
         p.actionTime = Math.max(0, p.actionTime - dt);
         if (p.actionTime === 0 && !this.control) p.action = 'idle';
       }
-      const airborne = this.flight?.lofted && this.flight.progress > .5
-        && distance(p, this.ball) < 4 && this.ball.y > 1.75;
-      const jumpTarget = airborne ? clamp(this.ball.y - 1.9, 0, .55) : 0;
-      p.jump += (jumpTarget - p.jump) * damp(dt, 9);
+      if (p.emote) { p.emoteTime += dt; if (p.action !== 'emote') p.emote = null; }
+      if (!p.leap && p.slot !== 0) this.considerLeap(p);
       p.tackleCooldown = Math.max(0, p.tackleCooldown - dt);
+      p.feintCooldown = Math.max(0, (p.feintCooldown || 0) - dt);
+      p.burst = Math.max(0, (p.burst || 0) - dt);
       if(p.slot===0){
         const threat=this.flight?.shot&&this.flight.from!==p.team;
         const gap=distance(p,this.ball);
@@ -566,9 +736,10 @@ export class Match {
         const parrying=p.action==='parry';
         const aiming=threat&&gap<7;
         const side=aiming?clamp(across/.9,-1,1):parrying?p.saveSide*p.actionTime/p.actionDuration:0;
-        const low=aiming||p.action==='catch'?clamp((1.4-this.ball.y)/1.05,0,1):parrying?p.actionTime/p.actionDuration:0;
+        const low=aiming||p.action==='catch'?clamp((1.4-this.ball.y)/1.05,0,1):parrying?p.actionTime/p.actionDuration*clamp((1.4-p.saveY)/1.05,0,1):0;
         p.keeperLow=(p.keeperLow||0)+(low-(p.keeperLow||0))*damp(dt, 17);
         p.keeperDive+=(side-p.keeperDive)*damp(dt, 14);
+        if(threat && !p.dive)this.considerDive(p,f);
       }
       const immediate = (this.loose && p.intent?.role !== 'recover' && nearest[p.team].indexOf(p) < 2) || (this.flight?.target === p.id && p.intent?.role !== 'receive')
         || (p === this.owner && p.intent?.role !== 'carry');
@@ -581,10 +752,19 @@ export class Match {
       const tx = clamp(p.intent.x, -50 - edge, 50 + edge), tz = clamp(p.intent.z, -31 - edge * 1.25, 31 + edge * 1.25);
       const dx = tx - p.x, dz = tz - p.z, dist = Math.hypot(dx, dz);
       const participating = this.duel && (this.duel.attacker === p.id || this.duel.defender === p.id);
-      let speed = (p.slot === 0 ? 4 : p === this.owner ? 4.3 : 5.2) * p.pace;
-      if (p.intent.role === 'hold' || p.intent.role === 'mark') speed *= .65;
+      let speed = (p.slot === 0 ? 4 : p === this.owner ? this.dribblePace(p) : 5.2) * p.pace;
+      if (p.intent.role === 'hold' || p.intent.role === 'mark') speed *= dist > 12 ? .85 : dist > 4 ? .65 : .4;
+      // Long recovery runs and chases open up into a sprint.
+      else if (p !== this.owner && p.slot !== 0 && dist > 9) speed *= 1.14;
       if (this.settings[p.team].tactic === 'press' && p.intent.role === 'press') speed += .6;
       if (participating || this.control?.player === p.id) speed = .75;
+      if (participating && p.slideTime > 0) speed = 3.4 * (1 - p.slideTime);
+      if (this.feint?.player === p.id) speed = [2.6, 2.8, 1.7, 1.2][p.feintStyle];
+      if (this.strike?.player === p.id && this.strike.slow) speed *= .5;
+      if (p.action === 'wrongfoot') speed *= .22;
+      if (p.action === 'stumble') speed *= .6;
+      if (p.slot === 0 && (p.action === 'catch' || p.action === 'bowl')) speed = p.action === 'bowl' ? 1.2 : 0;
+      if (isDown(p) && !participating) speed = 0;
       const arrival = clamp((dist - .55) / 2, 0, 1);
       let vx = dist > .01 ? dx / dist * speed * arrival : 0;
       let vz = dist > .01 ? dz / dist * speed * arrival : 0;
@@ -603,10 +783,18 @@ export class Match {
       }
       const magnitude = Math.hypot(vx, vz);
       if (magnitude > speed) { vx *= speed / magnitude; vz *= speed / magnitude; }
+      if (p.leap) {
+        // Airborne: only the momentum chosen at take-off counts.
+        const { drift } = p.leap;
+        return drift && p.jumpPhase < 2 ? { vx: drift.vx, vz: drift.vz } : { vx: vx * .3, vz: vz * .3 };
+      }
       return { vx, vz };
     });
     this.players.forEach((p, i) => {
-      const blend = damp(dt, 7);
+      p.animTime = (p.animTime || 0) + dt;
+      if (p.dive) return;
+      // Exploding out of a feint or into a header bites harder than jogging into place.
+      const blend = damp(dt, p.burst > 0 || p.leap ? 13 : 6);
       p.vx += (velocities[i].vx - p.vx) * blend;
       p.vz += (velocities[i].vz - p.vz) * blend;
       p.x = clamp(p.x + p.vx * dt, -52, 52);
@@ -615,11 +803,28 @@ export class Match {
       trackSpeed(p, actualSpeed, dt);
       p.running = clamp(actualSpeed / 4, 0, 1);
       p.turnRate = 0;
-      if (actualSpeed > .2 && !p.contest && this.control?.player!==p.id) {
-        const turn = angleDelta(Math.atan2(p.vx, p.vz), p.angle) * damp(dt, 8);
+      const toBall = distance(p, this.ball);
+      const guarding = p.slot !== 0 && p.team !== controlling && !this.loose && p !== this.owner
+        && ['press', 'cover', 'mark'].includes(p.intent.role);
+      const near = guarding ? clamp((11 - toBall) / 4, 0, 1) : 0;
+      p.ready = (p.ready || 0) + ((p.slot === 0 ? clamp((34 - toBall) / 14, 0, 1) : near * clamp(1.4 - actualSpeed / 4, 0, 1)) - (p.ready || 0)) * damp(dt, 5);
+      p.closeControl = (p.closeControl || 0) + ((p === this.owner && p.dribbleMode === 'close' ? 1 : 0) - (p.closeControl || 0)) * damp(dt, 6);
+      if (this.strike?.player === p.id) {
+        p.angle += clamp(angleDelta(this.strike.angle, p.angle) * damp(dt, 12), -9 * dt, 9 * dt);
+      }
+      else if (actualSpeed > .2 && !p.contest && !p.leap && this.control?.player!==p.id) {
+        // Containing defenders keep their chest to the ball and shuffle;
+        // everyone else turns to where they are running. Quick turns at speed
+        // need a wider arc than a pivot on the spot.
+        const heading = Math.atan2(p.vx, p.vz), facing = Math.atan2(this.ball.x - p.x, this.ball.z - p.z);
+        const contain = near > .3 && actualSpeed < 3.4 && toBall > 1.2;
+        const turn = clamp(angleDelta(contain ? facing : heading, p.angle) * damp(dt, 8), -7 * dt, 7 * dt);
         p.angle += turn;
         p.turnRate = turn / dt;
       }
+      else if (actualSpeed <= .2 && !p.contest && !p.leap && this.control?.player !== p.id && p !== this.owner) this.turnTo(p, this.ball, dt, 2.5);
+      const travel = actualSpeed > .3 ? Math.abs(angleDelta(Math.atan2(p.vx, p.vz), p.angle)) : 0;
+      p.sidestep = (p.sidestep || 0) + (smoothstep(travel / 1.2) - (p.sidestep || 0)) * damp(dt, 8);
       const incoming=this.flight;
       const preparing=p.slot!==0 && incoming?.target===p.id && (1-incoming.progress)*incoming.duration<.32;
       if(preparing || this.control?.player===p.id){
@@ -634,13 +839,125 @@ export class Match {
         p.angle += angleDelta(facing, p.angle) * damp(dt, 12);
       }
       p.phase += dt * Math.PI * 2 * strideFrequency(actualSpeed)*strideTempo(p);
-      p.animTime = (p.animTime || 0) + dt;
     });
+  }
+
+  // Time a jump so its peak meets a lofted ball; markers contest it too.
+  considerLeap(p) {
+    const f = this.flight;
+    if (!f || f.throwIn || f.progress < .35 || !(f.lofted || f.header) || isDown(p) || p.id === f.passer && f.progress < .7) return;
+    if (p.id === f.target && f.settle || p.id !== f.target && p.personality < .25) return;
+    if (distance(p, { x: f.tx ?? this.ball.x, z: f.tz ?? this.ball.z }) > 7) return;
+    for (let ahead = .20; ahead <= .52; ahead += .04) {
+      const q = flightPoint(f, this.ball, ahead);
+      const height = q.y - 1.95;
+      if (height < .1 || height > .58) continue;
+      const gap = Math.hypot(q.x - p.x, q.z - p.z);
+      if (gap > .5 + ahead * 3.4 || Math.abs(leapLead(height) - ahead) > .05) continue;
+      const reach = Math.max(0, gap - .22) / gap || 0;
+      startLeap(p, height, { vx: (q.x - p.x) * reach / ahead, vz: (q.z - p.z) * reach / ahead });
+      return;
+    }
+  }
+
+  // Read the shot after a human reaction time, then commit to one side.
+  considerDive(p, f) {
+    const seen = f.header ? f.elapsed : f.progress * f.duration;
+    if (seen < .17 + p.personality * .10) return;
+    const vx = f.vx ?? (f.tx - f.x) / f.duration, vz = f.vz ?? (f.tz - f.z) / f.duration;
+    const time = ((p.x - this.ball.x) * vx + (p.z - this.ball.z) * vz) / (vx * vx + vz * vz || 1);
+    if (time <= .06 || time > .46) return;
+    const q = flightPoint(f, this.ball, time);
+    const across = (q.x - p.x) * Math.cos(p.angle) - (q.z - p.z) * Math.sin(p.angle);
+    const size = Math.abs(across);
+    if (size > 3.4 || q.y > 3) return;
+    if (size > .85) { if (time < .27 + size * .075) startDive(p, across, q.y, time); }
+    else if (q.y > 2.05 && time < leapLead(.4)) startLeap(p, clamp(q.y - 1.95, .1, .5));
+  }
+
+  // How hard to run with the ball: tight near an opponent, flat out into space.
+  dribblePace(p) {
+    if (p.burst > 0) { p.dribbleMode = 'sprint'; return 6.3; }
+    const ahead = { x: p.x + Math.sin(p.angle) * 4.5, z: p.z + Math.cos(p.angle) * 4.5 };
+    let nearest = Infinity, blocking = Infinity;
+    for (const q of this.players) {
+      if (q.team === p.team || isDown(q)) continue;
+      nearest = Math.min(nearest, distance(p, q));
+      blocking = Math.min(blocking, distance(ahead, q));
+    }
+    const loosen = p.dribbleMode === 'close' ? .8 : 0, open = p.dribbleMode === 'sprint' ? 1 : 0;
+    p.dribbleMode = nearest < 3.2 + loosen ? 'close' : blocking > 6.5 - open && nearest > 5 - open ? 'sprint' : 'carry';
+    return { close: 3.2, carry: 4.4, sprint: 5.7 }[p.dribbleMode];
+  }
+
+  startFeint(defender) {
+    const p = this.owner, roll = this.random();
+    const style = roll < .36 ? 0 : roll < .68 ? 1 : roll < .84 ? 2 : 3;
+    const { name, duration } = FEINTS[style];
+    // Sell the side the defender already leans towards, leave by the other.
+    const lateral = (defender.x - p.x) * Math.cos(p.angle) - (defender.z - p.z) * Math.sin(p.angle);
+    p.feintSide = lateral >= 0 ? 1 : -1;
+    if (Math.abs(p.z) > 25) p.feintSide = Math.sign(p.z) * Math.sign(Math.cos(p.angle)) * -Math.sign(Math.sin(p.angle)) || p.feintSide;
+    p.feintStyle = style;
+    p.feintCooldown = 4 + this.random() * 5;
+    this.animateAction(p, 'feint', duration);
+    this.feint = { player: p.id, defender: defender.id, elapsed: 0, duration,
+      success: this.random() < .62, bx: this.ball.x - p.x, bz: this.ball.z - p.z };
+    p.touchIn = null;
+    this.onEvent('FEINT', name);
+  }
+
+  updateFeint(dt) {
+    const f = this.feint, p = this.owner, defender = this.players[f.defender];
+    f.elapsed += dt;
+    const t = clamp(f.elapsed / f.duration, 0, 1), side = p.feintSide;
+    // The ball stays close under control; each trick handles it differently.
+    let ahead = .50, across = 0;
+    if (p.feintStyle === 1) across = -side * .12 * smoothstep(t);
+    if (p.feintStyle === 2) { // rolled under the sole while the body turns around it
+      p.spin = -side * Math.PI * 2 * smoothstep(t);
+      ahead = .50 - .16 * Math.sin(t * Math.PI);
+    }
+    if (p.feintStyle === 3) { ahead = .52 - .34 * Math.sin(Math.min(1, t * 1.5) * Math.PI); across = -side * .30 * smoothstep((t - .5) / .5); }
+    const heading = p.angle, blend = smoothstep(t / .25);
+    const x = Math.sin(heading) * ahead + Math.cos(heading) * across, z = Math.cos(heading) * ahead - Math.sin(heading) * across;
+    this.ball = { x: p.x + f.bx + (x - f.bx) * blend, y: .15, z: p.z + f.bz + (z - f.bz) * blend };
+    // The sole hands the ball from one foot to the other half-way through.
+    p.touchIn = p.feintStyle >= 2 ? .13 * Math.max(1 - smoothstep(t / .15), 1 - smoothstep(Math.abs(t - .5) / .14)) : null;
+    p.touchAge = 1;
+    p.touchSide = t < .5 ? side : -side;
+    if (f.success && !f.bitten && t > .45 && !isDown(defender)) {
+      f.bitten = true;
+      defender.feintSide = side;
+      defender.tackleCooldown = Math.max(defender.tackleCooldown, 1.3);
+      this.animateAction(defender, 'wrongfoot', .6);
+    }
+    if (t < 1) return;
+    this.feint = null;
+    p.action = 'idle';
+    p.actionTime = 0;
+    p.spin = 0;
+    p.burst = .75;
+    const exit = heading - side * .75;
+    p.intent = { x: p.x + Math.sin(exit) * 7, z: clamp(p.z + Math.cos(exit) * 7, -29, 29), role: 'carry' };
+    p.decisionIn = .6;
+    this.cooldown = Math.max(this.cooldown, .45);
+    this.dribble = null;
   }
 
   startDuel(defender) {
     const attacker = this.owner;
     this.duel = { attacker: attacker.id, defender: defender.id, elapsed: 0, duration: .45 + this.random() * .45 };
+    // A challenger arriving at speed may go to ground.
+    defender.slideTime = 0;
+    if (defender.speed > 2.6 && this.random() < .34) {
+      defender.slideTime = .001;
+      defender.tackleSide = this.random() < .5 ? -1 : 1;
+      this.duel.duration = .6;
+    }
+    this.feint = this.strike = null;
+    attacker.spin = 0;
+    attacker.touchIn = null;
     attacker.action = 'shield';
     defender.action = 'tackle';
     attacker.contest = defender.contest = .1;
@@ -656,20 +973,26 @@ export class Match {
     attacker.contest = defender.contest = Math.sin(progress * Math.PI);
     // Shield on the side away from the defender, while the challenger reaches for it.
     const away = Math.atan2(attacker.x - defender.x, attacker.z - defender.z);
-    attacker.angle = away;
-    defender.angle = away;
-    this.ball.x = attacker.x + Math.sin(away) * .65;
-    this.ball.z = attacker.z + Math.cos(away) * .65;
+    const ease = damp(dt, 11), sliding = defender.slideTime > 0;
+    if (sliding) defender.slideTime = clamp(progress, .001, 1);
+    attacker.angle += angleDelta(away, attacker.angle) * ease;
+    defender.angle += angleDelta(away, defender.angle) * ease;
+    this.ball.x += (attacker.x + Math.sin(away) * .6 - this.ball.x) * ease;
+    this.ball.z += (attacker.z + Math.cos(away) * .6 - this.ball.z) * ease;
     this.ball.y = .15;
     if (progress < 1 && distance(attacker, defender) < 3) return;
     const fromBehind = (defender.x - attacker.x) * this.direction(attacker.team) < -.3;
-    const foulRisk = (fromBehind ? .2 : .06) + (this.settings[defender.team].tactic === 'press' ? .06 : 0);
+    const foulRisk = (fromBehind ? .2 : .06) + (sliding ? .05 : 0) + (this.settings[defender.team].tactic === 'press' ? .06 : 0);
     if (distance(attacker, defender) < 2.5 && this.random() < foulRisk) {
       this.fouls[defender.team]++;
       this.stopForRestart('freeKick', attacker.team, 3.5, { x: attacker.x, z: attacker.z });
-      attacker.action = 'fall';
-      attacker.fall = { elapsed: 0 };
-      attacker.fallAmount = 0;
+      // Clipped from behind or slid through: over the front. Otherwise barged sideways.
+      const across = (attacker.x - defender.x) * Math.cos(attacker.angle) - (attacker.z - defender.z) * Math.sin(attacker.angle);
+      Object.assign(attacker, { vx: attacker.coastX, vz: attacker.coastZ, coastX: 0, coastZ: 0 });
+      startFall(attacker, sliding || fromBehind ? 0 : 1, across >= 0 ? 1 : -1);
+      this.gesture(defender, 'appeal', 2.6);
+      const mates = byDistance(this.players.filter(q => q.team === attacker.team && q !== attacker && q.slot !== 0), attacker);
+      if (distance(mates[0], attacker) < 22) this.gesture(mates[0], 'protest', 2);
       this.onEvent('FOUL', '接触によるファウル · フリーキック');
       return;
     }
@@ -677,6 +1000,27 @@ export class Match {
     const strength = ((defender.profile?.strength ?? 75) - (attacker.profile?.strength ?? 75)) * .003;
     const chance = .36 + (front ? .13 : 0) + (this.settings[defender.team].tactic === 'press' ? .08 : 0) + strength;
     const won = distance(attacker, defender) < 2.7 && this.random() < chance;
+    if (sliding) {
+      defender.slideTime = 0;
+      this.duel = null;
+      this.duels[(won ? defender : attacker).team]++;
+      this.animateAction(defender, 'slideup', .95);
+      defender.contest = attacker.contest = 0;
+      attacker.action = 'idle';
+      attacker.tackleCooldown = defender.tackleCooldown = 1.5;
+      if (won) {
+        // The slide pokes the ball away; nobody controls it lying down.
+        const poke = defender.angle + (this.random() - .5) * 1.4;
+        this.lastTouchPlayer = defender.id;
+        this.releaseLoose(Math.sin(poke) * 6.5, Math.cos(poke) * 6.5, .5, defender.team);
+        this.animateAction(attacker, 'stumble', .5);
+      } else {
+        this.cooldown = .8;
+        attacker.burst = .6;
+        startLeap(attacker, .16);
+      }
+      return;
+    }
     this.owner = won ? defender : attacker;
     this.lastTouch = this.owner.team;
     this.lastTouchPlayer = this.owner.id;
@@ -686,41 +1030,35 @@ export class Match {
     attacker.contest = defender.contest = 0;
     attacker.tackleCooldown = defender.tackleCooldown = 1.5;
     attacker.decisionIn = defender.decisionIn = 0;
-    this.duel = null;
+    this.duel = this.dribble = null;
   }
 
   updateOwner(dt) {
     const p = this.owner;
     const dir = this.direction(p.team);
-    const pace = clamp(p.speed / 5, 0, 1);
-    const step = Math.sin(p.phase);
-    const lead = .33 + pace * (.18 + .42 * step * step);
-    const side = .105 * Math.cos(p.phase) * pace;
-    const forwardX = Math.sin(p.angle), forwardZ = Math.cos(p.angle);
-    this.ball.x = p.x + forwardX * lead + forwardZ * side;
-    this.ball.z = p.z + forwardZ * lead - forwardX * side;
-    this.ball.y = .15 + pace * .025 * step * step;
-    if(p.slot===0&&p.action==='catch'){
-      const hold=clamp(p.actionTime/.25,0,1);
-      this.ball.x=p.x+Math.sin(p.angle)*.42;
-      this.ball.z=p.z+Math.cos(p.angle)*.42;
-      this.ball.y=.15+1.05*hold;
-      if(p.saveX!=null){
-        const gather=Math.min(1,(p.actionDuration-p.actionTime)/.26);
-        this.ball.x=p.saveX+(this.ball.x-p.saveX)*gather;
-        this.ball.y=p.saveY+(this.ball.y-p.saveY)*gather;
-        this.ball.z=p.saveZ+(this.ball.z-p.saveZ)*gather;
-      }
+    if (p.slot === 0 && (p.action === 'catch' || p.holding)) { this.carryInHands(p, dt); return; }
+    if (this.feint?.player === p.id) { this.updateFeint(dt); return; }
+    this.updateDribble(p, dt);
+    if (this.strike) {
+      if (this.strike.player !== p.id) this.strike = null;
+      else if ((this.strike.time -= dt) <= 0) this.kick(this.strike.target, this.strike.shot);
+      return;
     }
     const defender = byDistance(this.players.filter(q => q.team !== p.team && q.slot !== 0 && q.tackleCooldown <= 0 && distance(q, p) < 1.9), p)[0];
     if (p.slot !== 0 && defender && this.cooldown <= 0 && this.random() < dt * 3.5) {
       this.startDuel(defender);
       return;
     }
+    if (p.slot !== 0 && p.speed > 1.6 && p.feintCooldown <= 0 && !p.burst && this.cooldown < .5) {
+      const opponent = byDistance(this.players.filter(q => q.team !== p.team && q.slot !== 0 && !isDown(q)), p)[0];
+      const gap = distance(opponent, p);
+      const facing = ((opponent.x - p.x) * Math.sin(p.angle) + (opponent.z - p.z) * Math.cos(p.angle)) / gap;
+      if (gap > 1.5 && gap < 3.6 && facing > .35 && this.random() < dt * 3) { this.startFeint(opponent); return; }
+    }
     if (this.cooldown > 0) return;
     const goalDistance = 52.5 - p.x * dir;
     if (p.slot !== 0 && goalDistance < 23 && Math.abs(p.z) < 23 && this.random() < dt * 2) {
-      this.kick(null, true);
+      this.prepareKick(null, true);
       return;
     }
     const tactic = this.settings[p.team].tactic;
@@ -733,7 +1071,100 @@ export class Match {
         return { q, score: space * .7 + (q.x - p.x) * dir * .6 + this.random() * 9 };
       })
       .sort((a, b) => b.score - a.score);
-    if (candidates.length) this.kick(candidates[0].q);
+    if (candidates.length) this.prepareKick(candidates[0].q);
+  }
+
+  // Swing the leg back and strike on the next touch of the ball.
+  prepareKick(target, shot = false) {
+    const p = this.owner, d = this.dribble;
+    const aim = shot ? { x: 54 * this.direction(p.team), z: 0 } : target;
+    const angle = Math.atan2(aim.x - p.x, aim.z - p.z);
+    // Shaping to play it sideways or back takes longer than a ball in stride.
+    const turn = Math.max(0, Math.abs(angleDelta(angle, p.angle)) - .5) * .10;
+    const time = clamp((1 - (d?.u ?? 1)) * (d?.span ?? 0), shot ? .18 : .11, shot ? .34 : .24) + turn;
+    if (d) { d.span = d.u * d.span + time; d.u = 1 - time / d.span; }
+    p.kickPower = shot ? 1 : target && distance(p, target) > 20 ? .5 : 0;
+    p.touchSide = p.profile?.foot === '左' ? -1 : 1;
+    if (d) d.side = p.touchSide;
+    this.animateAction(p, 'windup', time);
+    this.strike = { player: p.id, target, shot, time, angle, slow: turn > .06 };
+  }
+
+  // The ball is only driven at the moments a boot meets it. In between it
+  // rolls on its own, slowing down, so that the runner arrives with the
+  // right foot swinging through at the next touch.
+  updateDribble(p, dt) {
+    let d = this.dribble;
+    if (!d || d.player !== p.id) {
+      p.touchedSide = null;
+      d = this.dribble = { player: p.id, u: 0, span: .28, push: 1.4, x: this.ball.x, y: this.ball.y, z: this.ball.z,
+        side: p.profile?.foot === '左' ? -1 : 1 };
+    }
+    d.u += dt / d.span;
+    if (d.u >= 1 && !this.strike) {
+      const mode = DRIBBLE[p.dribbleMode] ?? DRIBBLE.carry;
+      const rate = Math.max(.9, strideFrequency(p.speed) * strideTempo(p));
+      const favoured = p.profile?.foot === '左' ? -1 : 1;
+      // Close control alternates feet; longer touches favour the stronger one.
+      d.side = p.dribbleMode === 'close' ? -d.side : favoured;
+      const contact = .80 - (d.side === -1 ? 0 : .5);
+      let cycles = ((contact - p.phase / (Math.PI * 2)) % 1 + 1) % 1;
+      while (cycles < mode.cycles) cycles += 1;
+      p.touchedSide = p.touchSide;
+      Object.assign(d, { u: 0, span: cycles / rate, push: mode.push, x: this.ball.x, y: this.ball.y, z: this.ball.z });
+    }
+    const u = clamp(d.u, 0, 1), left = (1 - u) * d.span;
+    const pace = clamp(p.speed / 5, 0, 1);
+    const ahead = .40 + .08 * pace, beside = d.side * .10;
+    const sin = Math.sin(p.angle), cos = Math.cos(p.angle);
+    // Where the next touch will happen if the runner keeps going.
+    const x = p.x + (p.vx || 0) * left + sin * ahead + cos * beside;
+    const z = p.z + (p.vz || 0) * left + cos * ahead - sin * beside;
+    const roll = 1 - Math.pow(1 - u, d.push);
+    this.ball.x = d.x + (x - d.x) * roll;
+    this.ball.z = d.z + (z - d.z) * roll;
+    this.ball.y = Math.max(.15, d.y + (.15 - d.y) * Math.min(1, u * 2));
+    p.touchIn = left;
+    p.touchAge = p.touchedSide ? u * d.span : 1;
+    p.touchSide = d.side;
+  }
+
+  // Gather the ball, get up if need be, look for a team-mate and release it.
+  carryInHands(p, dt) {
+    const settle = p.saveX == null ? 1 : smoothstep(((p.actionDuration || 0) - p.actionTime) / .26);
+    const hold = p.action === 'catch' || p.holding ? keeperHold(p) : this.ball;
+    const from = { x: p.saveX ?? hold.x, y: p.saveY ?? hold.y, z: p.saveZ ?? hold.z };
+    for (const axis of ['x', 'y', 'z']) this.ball[axis] = p.action === 'catch' ? from[axis] + (hold[axis] - from[axis]) * settle : hold[axis];
+    if (p.dive) return;
+    if (p.action === 'bowl') {
+      const q = 1 - p.actionTime / p.actionDuration;
+      if (q < .62 && p.actionTime > 0) {
+        const hand = p.profile?.foot === '左' ? -1 : 1, back = smoothstep(q / .4), fling = smoothstep((q - .42) / .2);
+        const side = hand * .34 * back, ahead = .30 - .5 * back + .75 * fling;
+        this.ball.x = p.x + Math.sin(p.angle) * ahead + Math.cos(p.angle) * side;
+        this.ball.z = p.z + Math.cos(p.angle) * ahead - Math.sin(p.angle) * side;
+        this.ball.y = 1.25 + .72 * back - .12 * fling;
+        return;
+      }
+      this.kick(p.throwTo);
+      if (this.flight) { this.flight.peak = Math.min(this.flight.peak, 1.6); this.flight.lofted = false; this.flight.settle = false; }
+      return;
+    }
+    if (p.action === 'catch' || this.cooldown > 0) return;
+    if (this.random() >= dt * 1.4) return;
+    const dir = this.direction(p.team);
+    const mates = this.players.filter(q => q.team === p.team && q !== p && distance(p, q) > 8);
+    const free = mates.map(q => ({ q, space: Math.min(...this.players.filter(o => o.team !== p.team).map(o => distance(o, q))) - distance(p, q) * .12 }))
+      .sort((a, b) => b.space - a.space)[0].q;
+    if (distance(free, p) < 30 && this.random() < .7) {
+      p.throwTo = free;
+      this.animateAction(p, 'bowl', .8);
+    } else {
+      // Drop-kick it long, struck just before it reaches the grass.
+      const target = [...mates].sort((a, b) => (b.x - a.x) * dir)[Math.floor(this.random() * 3)];
+      this.ball = { x: p.x + Math.sin(p.angle) * .42, y: .42, z: p.z + Math.cos(p.angle) * .42 };
+      this.kick(target);
+    }
   }
 
   animateAction(p, action, duration) {
@@ -744,12 +1175,14 @@ export class Match {
   tryAerialContact(f, progress) {
     if (progress < .52 || this.ball.y < .85 || this.ball.y > 2.8) return false;
     const candidates = byDistance(this.players.filter(p => p.id !== f.passer && p.slot !== 0
-      && (p.team !== f.from || p.id === f.target) && distance(p, this.ball) < 1.7), this.ball);
+      && (p.team !== f.from || p.id === f.target) && !isDown(p) && distance(p, this.ball) < (this.ball.y > 1.65 ? 1 : 1.3)), this.ball);
     const p = candidates[0];
     if (!p) return false;
     const headHeight = 1.88 + p.jump;
     if (this.ball.y > headHeight + .25) return false;
     const heading = this.ball.y > 1.65;
+    // Wait for the ball to drop if chesting it, or for the peak of the jump.
+    if (heading && (f.settle && p.id === f.target || p.leap && p.jumpPhase < 1.3)) return false;
     const incomingSpeed = f.header ? Math.hypot(f.vx, f.vz)
       : Math.hypot(f.tx - f.x, f.tz - f.z) / Math.max(f.duration || 1, .1);
     const teamPass = p.team === f.from && !f.shot;
@@ -762,7 +1195,7 @@ export class Match {
     if (heading) {
       this.animateAction(p, 'header', .5);
       const dir = this.direction(p.team);
-      p.angle = Math.atan2(dir, 0);
+      p.angle += clamp(angleDelta(Math.atan2(dir, 0), p.angle), -.9, .9);
       const goalDistance = 52.5 - p.x * dir;
       if (goalDistance < 24 && Math.abs(p.z) < 22) {
         this.kick(null, true, true, incomingSpeed);
@@ -776,7 +1209,7 @@ export class Match {
         } else this.startControl(p, 'chest');
       }
     } else {
-      this.startControl(p, this.ball.y > 1.1 ? 'chest' : 'cushion', f);
+      this.startControl(p, this.ball.y > 1.1 ? 'chest' : this.ball.y > .78 ? 'thigh' : 'cushion', f);
     }
     return true;
   }
@@ -785,10 +1218,11 @@ export class Match {
     this.owner = p;
     this.lastTouch = p.team;
     this.lastTouchPlayer = p.id;
-    this.loose = null;
+    this.loose = this.dribble = this.feint = this.strike = null;
+    p.touchIn = null;
     const pressure = this.players.some(q => q.team !== p.team && distance(p, q) < 3.5);
-    const errorRate = (action === 'chest' ? .15 : action === 'cushion' ? .12 : .055) + (pressure ? .13 : 0);
-    this.control = { player: p.id, elapsed: 0, duration: action === 'chest' ? .8 : .55, height: this.ball.y,
+    const errorRate = (action === 'chest' ? .15 : action === 'cushion' || action === 'thigh' ? .12 : .055) + (pressure ? .13 : 0);
+    this.control = { player: p.id, elapsed: 0, duration: action === 'chest' ? .8 : action === 'thigh' ? .66 : .55, height: this.ball.y,
       x: this.ball.x, z: this.ball.z, miscontrol: this.random() < errorRate };
     const vx=incoming?.vx ?? (incoming ? (incoming.tx-incoming.x)/incoming.duration : 0);
     const vz=incoming?.vz ?? (incoming ? (incoming.tz-incoming.z)/incoming.duration : 0);
@@ -810,7 +1244,9 @@ export class Match {
     const t = Math.min(c.elapsed / c.duration, 1);
     const chest = p.action === 'chest';
     // First meet the incoming ball, then withdraw the contact surface to absorb its speed.
-    const contact = chest ? .22 : .43;
+    const thigh = p.action === 'thigh';
+    const contact = chest ? .22 : thigh ? .36 : .43;
+    const meet = chest ? 1.43 : thigh ? .98 * (p.profile?.height ?? 180) / 180 : c.height;
     const settle = c.exitLead ?? .45;
     const side=chest?0:(p.receiveSide||1)*.14;
     const contactX = p.x + Math.sin(p.angle) * contact+Math.cos(p.angle)*side;
@@ -819,13 +1255,15 @@ export class Match {
       const approach = 1 - Math.pow(1 - t / .3, 2);
       this.ball.x = c.x + (contactX - c.x) * approach;
       this.ball.z = c.z + (contactZ - c.z) * approach;
-      this.ball.y = c.height + ((chest ? 1.43 : c.height) - c.height) * approach;
+      this.ball.y = c.height + (meet - c.height) * approach;
     } else {
       const drop = (t - .3) / .7;
       const reach = contact + (settle-contact)*drop - (chest?0:.12)*(c.speed??0)*Math.sin(drop*Math.PI);
       this.ball.x = p.x + Math.sin(p.angle)*reach+Math.cos(p.angle)*side*(1-drop);
       this.ball.z = p.z + Math.cos(p.angle)*reach-Math.sin(p.angle)*side*(1-drop);
-      this.ball.y = .15 + ((chest ? 1.43 : c.height) - .15) * (1 - drop * drop);
+      // Chest and thigh pop the ball up a little before it falls to the feet.
+      const pop = chest ? .30 : thigh ? .42 : 0;
+      this.ball.y = .15 + (meet - .15) * (1 - drop * drop) + pop * drop * (1 - drop);
     }
     if (c.miscontrol && t > .6) {
       const angle = p.angle + (this.random() - .5) * 1.2;
@@ -835,7 +1273,11 @@ export class Match {
       this.onEvent('HEAVY TOUCH', 'トラップが流れる · ルーズボール');
       return;
     }
-    if (t === 1) this.control = null;
+    if (t === 1) {
+      this.control = this.dribble = null;
+      p.action = 'idle';
+      p.actionTime = 0;
+    }
   }
 
   tryGloveContact(f, start) {
@@ -856,14 +1298,19 @@ export class Match {
       this.flight=null;
       this.lastTouch=p.team;this.lastTouchPlayer=p.id;
       if(reach.both<.685 && b.y>.55){
-        this.owner=p;this.cooldown=1;
+        this.owner=p;this.cooldown=1+diveLeft(p);
+        p.holding=true;
         this.animateAction(p,'catch',.85);
       }else{
-        const outward=reach.side*5;
-        this.releaseLoose(this.direction(p.team)*3.8+Math.cos(p.angle)*outward,
+        // At full stretch both gloves lead the way: push it on in the direction of the dive.
+        const outward=p.dive?p.diveSide*6.2:reach.side*5;
+        this.releaseLoose(this.direction(p.team)*(p.dive?2.4:3.8)+Math.cos(p.angle)*outward,
           -Math.sin(p.angle)*outward,1.3,p.team);
         this.animateAction(p,'parry',.56);
       }
+      // The denied shooter reacts while play goes on around them.
+      const shooter=this.players[f.passer];
+      if(p.action==='catch' && shooter && !isDown(shooter))this.gesture(shooter,'handsOnHead',1.1);
       this.onEvent('SAVED',p.action==='catch'?'両手でキャッチ':'片手で外へ弾いた');
       return true;
     }
@@ -890,7 +1337,7 @@ export class Match {
     if(f.shot && t>.10 && this.tryGloveContact(f,previous))return;
     if (this.checkBoundary()) return;
     if (this.tryAerialContact(f, t)) return;
-    const interceptor = this.players.find(p => p.team !== f.from && !(p.slot===0 && f.shot)
+    const interceptor = this.players.find(p => p.team !== f.from && !isDown(p) && !(p.slot===0 && f.shot)
       && distance(p, this.ball) < (p.slot === 0 ? 2.2 : 1.1)
       && this.ball.y < (p.slot === 0 ? 2.4 : .85) && t > .12);
     if (interceptor) {
@@ -899,13 +1346,13 @@ export class Match {
       this.lastTouchPlayer = interceptor.id;
       this.flight = null;
       this.cooldown = .55;
-      if(interceptor.slot===0){interceptor.saveX=this.ball.x;interceptor.saveY=this.ball.y;interceptor.saveZ=this.ball.z;this.animateAction(interceptor,'catch',.85);interceptor.keeperReach=1;this.cooldown=1}
+      if(interceptor.slot===0){interceptor.saveX=this.ball.x;interceptor.saveY=this.ball.y;interceptor.saveZ=this.ball.z;this.animateAction(interceptor,'catch',.85);interceptor.holding=true;interceptor.keeperReach=1;this.cooldown=1}
       if (f.shot) this.onEvent('BLOCKED','ディフェンダーがブロック');
       return;
     }
     if (t < 1) return;
     this.flight = null;
-    const receiver = byDistance(this.players.filter(p => !(f.shot && p.slot===0) && distance(p, this.ball) < 1.25), this.ball)[0];
+    const receiver = byDistance(this.players.filter(p => !(f.shot && p.slot===0) && !isDown(p) && distance(p, this.ball) < 1.25), this.ball)[0];
     if (receiver) {
       if (!f.shot && receiver.team === f.from) this.passes[f.from]++;
       this.startControl(receiver, 'foot', f);

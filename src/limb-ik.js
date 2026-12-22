@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 
+// Shared measurements of the soccer rig, in unscaled model units.
+export const THIGH = .46;
+export const SHIN = .47;
+export const HIP_HEIGHT = 1.02;
+
 const down=new THREE.Vector3(0,-1,0);
 const axis=new THREE.Vector3(), pole=new THREE.Vector3(), joint=new THREE.Vector3();
 const upper=new THREE.Quaternion(), lower=new THREE.Quaternion();
