@@ -154,6 +154,24 @@ test('a successful feint unbalances the defender and releases the dribbler', () 
   }
 });
 
+test('traps and feints keep most of the running speed', () => {
+  const run = start => {
+    const m = setup(() => .99), p = m.owner;
+    m.players.forEach(q => { if (q !== p) q.x = q.team ? 45 : -45; });
+    Object.assign(p, { x: 0, z: 0, angle: Math.PI / 2, vx: 5, vz: 0, speed: 5 });
+    m.ball = { x: .5, y: .15, z: 0 };
+    m.cooldown = 9;
+    start(m, p);
+    let slowest = Infinity, time = 0;
+    while ((m.control || m.feint) && time < 2) { m.update(DT); time += DT; slowest = Math.min(slowest, p.speed); }
+    return { slowest, time };
+  };
+  const trap = run((m, p) => m.startControl(p, 'foot'));
+  assert.ok(trap.slowest > 3.2 && trap.time < .5, JSON.stringify(trap));
+  const feint = run((m, p) => { m.random = () => .1; m.startFeint(m.players[12]); m.random = () => .99; });
+  assert.ok(feint.slowest > 3.8 && feint.time < .6, JSON.stringify(feint));
+});
+
 test('poses stay finite and above ground through live play and every celebration', () => {
   for (let seed = 1; seed <= 3; seed++) {
     const m = setup(lcg(seed));

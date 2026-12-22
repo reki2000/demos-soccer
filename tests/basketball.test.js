@@ -306,6 +306,22 @@ test('feint crossover crosses the ball over, beats the defender and bursts towar
   assert.ok(carrier.x > startX + .5, `carrier should burst forward, moved ${carrier.x - startX}`);
 });
 
+test('a feint is seen through at speed before the ball is picked up', () => {
+  const game = new BasketballMatch(() => {}, () => .5), carrier = game.owner, hoop = game.basket(carrier.team);
+  Object.assign(carrier, {x: hoop.x - Math.sign(hoop.x) * 8, z: 0});
+  const defender = game.nearestDefender(carrier);
+  Object.assign(defender, {x: carrier.x + Math.sign(hoop.x) * 1.6, z: .3});
+  carrier.feint = {t: 0, dur: .78, style: 'cross', side: 1, defender: defender.id, crossed: false};
+  game.decision = 0;
+  let fastest = 0;
+  for (let i = 0; i < 50; i++) {
+    game.update(1 / 60);
+    if (carrier.feint) assert.equal(game.ballControl?.mode, 'dribble');
+    fastest = Math.max(fastest, Math.hypot(carrier.vx, carrier.vz));
+  }
+  assert.ok(fastest > 3, `top speed ${fastest}`);
+});
+
 test('update can trigger a feint against a close defender', () => {
   const events = [];
   // .004 triggers the feint roll (< dt*.5) without triggering the foul roll (< dt*.12).
