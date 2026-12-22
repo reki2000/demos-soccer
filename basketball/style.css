@@ -88,20 +88,14 @@ h2{font-size:31px;line-height:1;margin:12px 0 8px}
 select{appearance:none;width:100%;background:#273b48;color:#f3f5eb;border:1px solid #425661;border-radius:3px;padding:12px 30px 12px 12px;font-size:12px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' stroke='%23c6ddd3' fill='none' stroke-width='1.5'/%3E%3C/svg%3E");background-size:13px;background-repeat:no-repeat;background-position:right 10px center}
 .primary-button{display:flex;justify-content:space-between;width:100%;border:0;border-radius:3px;background:#b7e4c5;color:#172b31;font-size:11px;letter-spacing:1.2px;font-weight:800;margin-top:21px;padding:15px}
 .primary-button:hover{background:#d0efd7}
-.camera-options{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-.camera-options button{min-height:52px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:4px;color:#cbd9d6;border:1px solid #405461;background:#263946;border-radius:2px;font-size:10px;font-weight:700;letter-spacing:.6px;padding:10px}
-.camera-options button small{color:#97a9ad;font-size:10px;font-weight:400}
-.camera-options button.active{background:#3d605d;border-color:#b4e1c0;color:#fff}
-.camera-options button.active small{color:#b8e6c2}
 .help{margin-top:12px}
 .rule-note{border-top:1px solid #3a4a55;margin-top:22px;padding-top:18px}
 .rule-note strong{color:#b8dcc0;font-size:10px;letter-spacing:1.4px}
 .rule-note p{color:#9fafb4;font-size:11px;line-height:1.8;margin-bottom:0}
 footer{border-top:1px solid #394853;margin-top:30px;padding-top:18px;display:flex;justify-content:space-between;gap:12px;color:#8297a2;font-size:9px;letter-spacing:1.4px}
-.viewport:fullscreen{height:100vh;width:100vw}
-.viewport:fullscreen #minimap{width:220px;height:126px}
+.viewport.expanded #minimap{width:220px;height:126px}
 @media(max-width:1080px){.workspace{grid-template-columns:minmax(0,1fr)}.control-panel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.settings-card{margin:0}.stat-grid{gap:15px}}
-@media(max-width:740px){.topbar{height:60px;padding:0 14px}.brand{font-size:18px}.topbar nav{display:none}.sibling{font-size:9px}main{padding:14px 12px}.workspace{gap:12px}.viewport{height:440px}.scoreboard{top:10px;height:51px}.score-team{padding:0 9px;gap:6px;font-size:17px}.team-marker{height:20px;width:6px}.score{padding:0 10px;gap:7px;font-size:25px}.clock{padding:3px 7px;min-width:62px}.player-card{bottom:52px;left:8px;min-width:0;padding:8px;max-width:55%}.player-identity strong{font-size:10px;white-space:normal}.player-identity small{font-size:8px}#minimap{bottom:52px;right:7px;width:127px;height:75px}.playback{gap:5px;padding:8px}.control-label{margin-left:2px;font-size:8px}.playback-end{font-size:0}.playback-end kbd{display:none}.segmented button{padding:9px 8px}.stats{padding:17px 12px}.stat-grid{grid-template-columns:1fr 1fr;gap:20px}.possession-stat{grid-column:span 2}.control-panel{grid-template-columns:1fr}.settings-card{padding:18px}.camera-options{grid-template-columns:repeat(4,1fr)}.camera-options button{font-size:8px;padding:7px;min-height:56px}.camera-options button small{font-size:9px}footer{flex-direction:column;line-height:1.5}}
+@media(max-width:740px){.topbar{height:60px;padding:0 14px}.brand{font-size:18px}.topbar nav{display:none}.sibling{font-size:9px}main{padding:14px 12px}.workspace{gap:12px}.viewport{height:440px}.scoreboard{top:10px;height:51px}.score-team{padding:0 9px;gap:6px;font-size:17px}.team-marker{height:20px;width:6px}.score{padding:0 10px;gap:7px;font-size:25px}.clock{padding:3px 7px;min-width:62px}.player-card{bottom:52px;left:8px;min-width:0;padding:8px;max-width:55%}.player-identity strong{font-size:10px;white-space:normal}.player-identity small{font-size:8px}#minimap{bottom:52px;right:7px;width:127px;height:75px}.playback{gap:5px;padding:8px}.control-label{margin-left:2px;font-size:8px}.playback-end{font-size:0}.playback-end kbd{display:none}.segmented button{padding:9px 8px}.stats{padding:17px 12px}.stat-grid{grid-template-columns:1fr 1fr;gap:20px}.possession-stat{grid-column:span 2}.control-panel{grid-template-columns:1fr}.settings-card{padding:18px}footer{flex-direction:column;line-height:1.5}}
 @media(max-width:420px){.viewport{height:390px}.scoreboard{transform:translateX(-50%) scale(.9);transform-origin:top center}.score-team{padding:0 7px}.commentary{font-size:9px;max-width:56%}.player-identity>span{width:27px;height:33px;font-size:19px}#minimap{width:104px;height:64px}.player-card{bottom:49px}.camera-mark{font-size:8px}}
 
 /* Edition switch remains available on narrow displays */
@@ -113,59 +107,7 @@ footer{border-top:1px solid #394853;margin-top:30px;padding-top:18px;display:fle
 @media(max-width:740px){.topbar .sport-switch{display:flex;gap:3px}.sport-switch a{padding:10px 8px;font-size:9px}.sibling{display:none}}
 
 
-/* Shared viewport camera deck; works during element fullscreen. */
-.viewport .overlay-camera{position:absolute;z-index:12;top:118px;right:14px;width:236px;
-  background:#182b38e8;backdrop-filter:blur(8px);border:1px solid #647c82;
-  border-radius:5px;padding:9px;pointer-events:auto}
-.viewport .overlay-camera-title{display:flex;align-items:center;justify-content:space-between;
-  color:#c6e4cc;letter-spacing:1.3px;font-size:10px;margin-bottom:7px}
-.viewport .overlay-camera .camera-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
-.viewport .overlay-camera .camera-options button{min-height:42px;padding:5px 3px;font-size:9px;
-  align-items:center;text-align:center}
-.viewport .overlay-camera .camera-options small{font-size:8px}
-.viewport .overlay-camera #camera-help{font-size:9px;margin:7px 0 0;color:#b4c9ce;line-height:1.4}
-.viewport .inview-fullscreen{border:1px solid #6a8a85;color:#e6f6ec;background:transparent;
-  border-radius:3px;padding:2px 8px;cursor:pointer}
-.viewport:fullscreen .overlay-camera{top:108px;right:20px}
-@media(max-width:740px){
- .viewport .overlay-camera{top:108px;right:8px;width:164px;padding:6px}
- .viewport .overlay-camera .camera-options{grid-template-columns:repeat(2,minmax(0,1fr))}
- .viewport .overlay-camera .camera-options button{min-height:33px;font-size:8px}
- .viewport .overlay-camera .camera-options small{display:none}
- .viewport .overlay-camera #camera-help{font-size:8px}
- .viewport:fullscreen .overlay-camera{top:92px;right:8px}
-}
-
-.panel-actions{display:flex;align-items:center;gap:6px}
-.sound-toggle{background:#29424b;border:1px solid #617c84;color:#d2e5de;
-  padding:7px 9px;font-size:10px;letter-spacing:.3px;border-radius:3px;white-space:nowrap}
-.sound-toggle[aria-pressed="true"]{border-color:#b5e5c1;color:#c7f4cf;background:#365c53}
-@media(max-width:740px){.sound-toggle{font-size:9px;padding:5px 6px}.panel-actions{gap:3px}}
-
-
-/* A single small floating deck remains accessible while fullscreen. */
-.viewport .overlay-camera.arena-controls{top:88px;right:9px;width:184px;max-width:calc(100% - 18px);padding:7px;
-  background:#142735e9;border:1px solid #66818a;border-radius:5px;z-index:18}
-.viewport:fullscreen .overlay-camera.arena-controls{top:12px;right:12px;width:184px}
-.viewport .arena-controls .overlay-camera-title{margin-bottom:5px;font-size:9px}
-.viewport .arena-controls .camera-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
-.viewport .arena-controls .camera-options button{min-height:28px;padding:3px 1px;font-size:9px;text-align:center;white-space:nowrap}
-.viewport .arena-controls .arena-audio-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-top:5px}
-.viewport .arena-controls .sound-toggle{font-size:9px;min-width:0;padding:5px 3px;text-align:center}
-.viewport .arena-controls .inview-audio{grid-column:span 2;background:#395951;border-color:#b5e5c1}
-.viewport .arena-controls .inview-fullscreen{font-size:9px;padding:4px 6px;white-space:nowrap}
-.viewport .audio-status{position:absolute;z-index:11;bottom:33px;left:12px;max-width:48%;
-  color:#f4f7ef;font-size:10px;line-height:1.35;text-shadow:0 1px 5px #000;background:#122332c9;
-  padding:4px 7px;border-radius:3px;pointer-events:none}
-.viewport .audio-status[data-state="error"]{color:#ffceb7;background:#462a28e6}
-@media(max-width:740px){
- .viewport .overlay-camera.arena-controls{top:68px;right:6px;width:154px;padding:5px}
- .viewport:fullscreen .overlay-camera.arena-controls{top:70px;right:6px;width:154px}
- .viewport .arena-controls .camera-options{grid-template-columns:repeat(4,minmax(0,1fr))}
- .viewport .arena-controls .camera-options button{font-size:8px;min-height:25px;padding:2px 0}
- .viewport .arena-controls .sound-toggle{font-size:8px;padding:4px 1px}
- .viewport .audio-status{max-width:50%;bottom:31px;font-size:8px}
-}
+.viewport{--deck-accent:#b8e6c2;--deck-ink:#16282a;--deck-surface:#142735}
 /* Large center-court score flash, following the soccer goal treatment. */
 .event-toast.score-event{z-index:9;min-width:min(480px,78vw);max-width:84vw;
   padding:24px 36px;background:#122a3de9;border-top:4px solid #ebc579;

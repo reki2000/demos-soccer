@@ -7,7 +7,7 @@ import {formatClock} from '../src/view-controls.js';
 import {updateHands} from '../src/hands.js';
 import {createArena} from './arena.js';
 import * as THREE from 'three';
-import {addMesh as mesh, setCameraMode, initView, placeHalo, frameCamera, disposeObject} from '../src/scene-kit.js';
+import {addMesh as mesh, setCameraMode, initView, placeHalo, frameCamera, fitShot, disposeObject} from '../src/scene-kit.js';
 import {createBasketball, createHoopNet} from './equipment.js';
 import { COURT } from './simulation.js';
 import {shadowAppearance} from './shadows.js';
@@ -208,7 +208,8 @@ export class ArenaScene {
       floorShadow.scale.set(shadow.radius,shadow.radius,1);
       floorShadow.material.opacity=shadow.opacity;
     }
-    this.sideline.update(this.match,dt);
+    this.sideline.update(this.match,gameDt);
+    for(const o of this.sideline.officials)updateHands(o.model,o.state,null,this.camera,gameDt,{reach:6.4});
     const {score,clock,quarter,ended}=this.match;
     if(this.lastScore && (score[0]>this.lastScore[0] || score[1]>this.lastScore[1]))this.roar=2.6;
     this.lastScore=[...score];
@@ -247,7 +248,9 @@ export class ArenaScene {
     const framing=this.mode==='free' ? null : this.mode==='tactical' ? [[.01,37,.01],[0,0,0],46]
       : this.mode==='follow' ? [[ball.x-dir*5,8,ball.z+12],[ball.x,.8,ball.z],48]
       : [[ball.x*.27,17.2,24],[ball.x*.27,.3,ball.z*.20],44];
-    frameCamera(this,framing,damp(Math.min(dt,.08),1.55));
+    // On a narrow screen the follow camera backs off and keeps up more closely.
+    const narrow=this.mode==='follow' && this.camera.aspect<1.2;
+    frameCamera(this,narrow?fitShot(framing,this.camera.aspect,{wanted:1.15,limit:1.8}):framing,damp(Math.min(dt,.08),narrow?3:1.55));
   }
   dispose() {
     this.resize.disconnect();

@@ -41,14 +41,28 @@ function addHead(head, profile) {
   });
 }
 
+// Black verticals for a basketball official's shirt.
+function stripes() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 4;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 256, 4);
+  ctx.fillStyle = '#14161a';
+  for (let x = 0; x < 256; x += 16) ctx.fillRect(x, 0, 8, 4);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 export function createPlayer(p, team) {
   const g = new THREE.Group();
   const profile = p.profile ?? getPlayerProfile(team.id, p.role ? p.id % 18 : p.slot);
   const kit = material(p.slot === 0 ? (p.team === 0 ? 0xef8050 : 0x62c4b5) : team.shirt);
+  if (team.stripes && typeof document !== 'undefined') kit.map = stripes();
   const shorts = material(p.slot === 0 ? 0x283b34 : team.shorts);
   const skin = material(profile.skin);
   const sock = material(p.slot === 0 ? 0x364c3b : team.shirt);
-  const boot = material(p.id % 3 === 0 ? 0xf49b66 : 0x24302b);
+  const boot = material(p.role === 'referee' ? 0x17191c : p.id % 3 === 0 ? 0xf49b66 : 0x24302b);
   const trim = material(p.slot === 0 ? 0xf4f1e5 : team.shorts);
   const pelvis = joint(g, 0, HIP_HEIGHT);
   pelvis.scale.x = profile.build;
@@ -73,16 +87,17 @@ export function createPlayer(p, team) {
   pelvis.position.y+= (legScale-1)*(THIGH+SHIN);
   const glove=keeper ? material(0xe7eddd) : null;
   const legs = [], arms = [];
+  const trousers = p.role === 'coach' || team.trousers;
   for (const side of [-1, 1]) {
     const hip = joint(pelvis, side * .092, 0);
     hip.scale.setScalar(legScale);
     segment(hip, .095, .08, .23, shorts);
-    segment(hip, .078, .055, .23, p.role === 'coach' ? shorts : skin, -.345).scale.z = profile.build;
+    segment(hip, .078, .055, .23, trousers ? shorts : skin, -.345).scale.z = profile.build;
     const knee = joint(hip, 0, -THIGH);
-    mesh(knee, new THREE.IcosahedronGeometry(.06, 1), skin, 0, -.005);
+    mesh(knee, new THREE.IcosahedronGeometry(.06, 1), trousers ? shorts : skin, 0, -.005);
     shapedSegment(knee, [[-SHIN, .039], [-.40, .041], [-.29, .047],
       [-.17, .064], [-.11, .068], [-.045, .058], [0, .053]],
-      1.08*profile.build, p.role === 'coach' ? shorts : sock);
+      1.08*profile.build, trousers ? shorts : sock);
     const ankle = joint(knee, 0, -SHIN);
     const shoe = mesh(ankle, new THREE.SphereGeometry(.1, 16, 10), boot, 0, -.04, .065);
     shoe.scale.set(.66, .52, 1.45);

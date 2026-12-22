@@ -1,4 +1,4 @@
-import {setupViewControls,bindChoice,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,formatClock} from './view-controls.js';
+import {setupViewControls,bindChoice,bindToggle,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,formatClock} from './view-controls.js';
 import {Highlights} from './highlights.js';
 import {Commentary} from './commentary.js';
 import {assignProfiles,playerPosition} from './roster.js';
@@ -55,7 +55,8 @@ bindTeamSelects(countries,teams,c=>`${c.name} / ${c.code}`,()=>{refreshTeams();r
 function refreshTeams(){assignProfiles(match,teams);for(let i=0;i<2;i++){const side=i===0?'home':'away',c=teams[i];$(side+'-flag').textContent=c.flag;$(side+'-select-flag').textContent=c.flag;$(side+'-code').textContent=c.code;$('stat-'+side).textContent=c.english;document.querySelector('.'+side+'-color').style.background='#'+c.shirt.toString(16).padStart(6,'0')}scene?.makePlayers()}
 function setPlaying(value){playing=value;arenaAudio.setPlaying(value);setPlayButton(value);$('live-label').textContent=highlights.active?(value?'HIGHLIGHTS':'REPLAY PAUSED'):match.ended?'FULL TIME':value?'LIVE MATCH':'PAUSED'}
 function restart(){arenaAudio.stopSpeech();highlights.reset();$('replay-badge').hidden=true;match.reset();displayMatch=match;assignProfiles(match,teams);setPlaying(true);commentary.reset(match,teams);toast('KICK OFF',`${teams[0].name} vs ${teams[1].name}`);updateStats()}
-$('commentary-toggle').addEventListener('click',()=>{commentary.setEnabled(!commentary.enabled);$('commentary-toggle').setAttribute('aria-pressed',String(commentary.enabled));$('commentary-toggle').title=commentary.enabled?'実況字幕をオフ':'実況字幕をオン';$('commentary').hidden=!commentary.enabled;$('viewport').classList.toggle('captions-on',commentary.enabled)});
+bindToggle('commentary-toggle',on=>{commentary.setEnabled(on);$('commentary').hidden=!on;$('viewport').classList.toggle('captions-on',on)});
+bindToggle('player-overlays');
 bindPlayback(()=>{if(match.ended&&!highlights.active)restart();else setPlaying(!playing)},restart);
 const venues={tokyo:['TOKYO NATIONAL','TOKYO, JAPAN','68,000 SEATS · DAYLIGHT','☀'],london:['LONDON PARK','LONDON, ENGLAND','90,000 SEATS · OVERCAST','☁'],rio:['RIO ARENA','RIO DE JANEIRO, BRAZIL','78,000 SEATS · SUNSHINE','☀']};
 $('stadium-select').addEventListener('change',e=>{const id=e.target.value,v=venues[id];scene?.setStadium(id);$('venue-label').textContent=v[0];$('stadium-city').textContent=v[1];$('stadium-info').textContent=v[2];updateWeatherLabel();$('stadium-preview').style.background=id==='london'?'linear-gradient(115deg,#64414b,#29343a)':id==='rio'?'linear-gradient(115deg,#727745,#304b38)':''});
@@ -75,8 +76,8 @@ setupViewControls({
   camera:mode=>{scene?.setCamera(mode);$('camera-label').textContent=cameras[mode][0];$('camera-help').textContent=cameras[mode][1]},
   speed:value=>{speed=Number(value);arenaAudio.setSpeed(speed)},
 });
-bindFullscreen(()=>toast('FULLSCREEN','このブラウザでは全画面表示を利用できません'));
-bindAudioButtons(arenaAudio,()=>playing,{startLabel:'♪ 音声開始'});
+bindFullscreen();
+bindAudioButtons(arenaAudio,()=>playing);
 function updateStats(){updatePlayerCard();const t=match.time;$('match-time').textContent=formatClock(Math.floor(t));$('period').textContent=match.ended?'FT':match.restart?.type==='halftime'?'HT':match.half===1?'1ST':'2ND';for(let i=0;i<2;i++){const side=i===0?'home':'away';$(side+'-score').textContent=match.score[i];$(side+'-shots').textContent=match.shots[i];$(side+'-passes').textContent=match.passes[i]}const possession=Math.round(match.possession[0]/(match.possession[0]+match.possession[1])*100);$('home-possession').innerHTML=possession+'<span>%</span>';$('away-possession').innerHTML=(100-possession)+'<span>%</span>';$('possession-fill').style.width=possession+'%'}
 function updatePlayerCard(){
   const view=displayMatch;const player=view.celebration?view.players[view.celebration.scorer]:view.owner??(view.flight?view.players[view.flight.passer]:null);
@@ -85,6 +86,7 @@ function updatePlayerCard(){
   if(!player)return;
   const profile=player.profile;
   $('player-status').textContent=match.celebration?'GOAL SCORER':match.flight?'LAST TOUCH':'ON THE BALL';
+  $('viewport').classList.toggle('goal-view',match.celebration?.phase==='celebrate');
   $('player-name').textContent=profile.displayName ?? profile.name;
   $('player-role').textContent=`${teams[player.team].flag} ${teams[player.team].code} · ${playerPosition(player.slot,match.settings[player.team].formation)} · ${profile.age}歳`;
   $('player-shirt').textContent=profile.number;

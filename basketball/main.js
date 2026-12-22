@@ -1,4 +1,4 @@
-import {setupViewControls,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,formatClock} from '../src/view-controls.js';
+import {setupViewControls,bindToggle,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,formatClock} from '../src/view-controls.js';
 import { BasketballMatch, SQUADS, COURT, playerDisplayName } from './simulation.js';
 import { ArenaScene } from './scene.js';
 import { ArenaAudio } from './audio.js';
@@ -75,7 +75,10 @@ function displayEvent(type, info) {
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>toast.classList.remove('visible'),type==='score'?2800:major?2000:1100);
 }
-match = new BasketballMatch(displayEvent);
+match = new BasketballMatch((type, info) => {
+  scene?.sideline.call(type, info, match);
+  displayEvent(type, info);
+});
 
 function setPlaying(value) {
   playing = value;
@@ -131,9 +134,10 @@ setupViewControls({
     arenaAudio.setSpeed(speed);
   },
 });
-bindFullscreen(() => displayEvent('fullscreen', {}));
+bindFullscreen();
+bindToggle('commentary-toggle');
+bindToggle('player-overlays');
 bindAudioButtons(arenaAudio, () => playing, {
-  startLabel: '♪ 音声を開始',
   onEnabled(supported, crowdReady) {
     if(!crowdReady && supported) {
       $('audio-status').textContent='実況音声を有効にしました。観客音はブラウザの音声設定を確認してください。';
