@@ -16,6 +16,7 @@ let eventSeq=0, holdCallUntil=0;
 const TITLES={dunk:'DUNK ATTEMPT',fulltime:'FULL TIME',foul:'PERSONAL FOUL',freeThrowStart:'FREE THROWS',
   freeThrowAttempt:'AT THE LINE',freeThrowMade:'FREE THROW GOOD',freeThrowMissed:'FREE THROW MISSED',violation:'SHOT CLOCK',
   steal:'STEAL!',rebound:'REBOUND',shot:'SHOT ATTEMPT',feint:'CROSSOVER!',pass:'PASS'};
+const FEINT_TITLES={cross:'CROSSOVER!',legs:'BETWEEN THE LEGS!',behind:'BEHIND THE BACK!',hesi:'HESITATION!',spin:'SPIN MOVE!'};
 const ANALYSIS_TYPES=['score','dunk','shot','miss','rebound','steal','foul','feint','freeThrowMade','pass'];
 function displayEvent(type, info) {
   const major = ['score','quarter','fulltime','violation','foul','freeThrowStart','freeThrowMade','freeThrowMissed'].includes(type);
@@ -28,7 +29,7 @@ function displayEvent(type, info) {
   const seq=++eventSeq;
   if(major)holdCallUntil=performance.now()+2200;
   const title=type==='score'?(info.dunk?'SLAM DUNK!':info.points===3?'THREE POINTS!':'TWO POINTS!')
-    : type==='quarter' ? 'END OF Q'+info.completed : TITLES[type] ?? 'PLAY ON';
+    : type==='quarter' ? 'END OF Q'+info.completed : type==='feint' ? FEINT_TITLES[info.style] ?? TITLES.feint : TITLES[type] ?? 'PLAY ON';
   const narration=describePlay(type,info,match,squads);
   let description=narration;
   if (type === 'score') {

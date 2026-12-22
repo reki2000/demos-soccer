@@ -3,7 +3,8 @@ import { clamp, smoothstep, lerp } from './math.js';
 import { aimLimb, THIGH, SHIN } from './limb-ik.js';
 import { keeperShape } from './keeper.js';
 import { gaitPose, bodyLean, strideTempo, solveLeg } from './gait.js';
-import { sampleClip } from './motion-clips.js';
+import { toward, hump, reachFoot, poseArm, applyClip, restOnTurf, idleLife, settle } from './pose-kit.js';
+import { poseEmote } from './emotes.js';
 
 // Layers, bottom to top: directional locomotion and stance, upper-body
 // gestures, key-pose clips, then contact IK (ball, gloves, planted boot).
@@ -11,33 +12,6 @@ import { sampleClip } from './motion-clips.js';
 
 const target = new THREE.Vector3(), point = new THREE.Vector3();
 const elbowPole = new THREE.Vector3(), kneePole = new THREE.Vector3(0, 0, 1);
-const ankleLevel = new THREE.Quaternion();
-const toward = (joint, axis, value, weight) => { joint.rotation[axis] += (value - joint.rotation[axis]) * weight; };
-// 0 -> 1 -> 0 over the unit interval, zero outside it.
-const hump = t => t <= 0 || t >= 1 ? 0 : Math.sin(t * Math.PI);
-
-// Reach the foot to a world point, keeping the sole level with the ground.
-function reachFoot(model, leg, world, pole, weight) {
-  aimLimb(leg.hip, leg.knee, SHIN, world, pole, weight);
-  ankleLevel.copy(model.pelvis.quaternion).multiply(leg.hip.quaternion).multiply(leg.knee.quaternion).invert();
-  leg.ankle.quaternion.slerp(ankleLevel, weight);
-}
-
-// Put a hand on a point given in chest space (shoulders at y .465).
-function placeHand(model, arm, x, y, z, weight) {
-  if (weight <= 0) return;
-  model.torso.localToWorld(target.set(x, y, z));
-  elbowPole.set(arm.side, -.35, -.35);
-  aimLimb(arm.shoulder, arm.elbow, .285, target, elbowPole, weight);
-}
-
-function poseArm(arm, pitch, out, elbow, weight = 1, twist = 0) {
-  toward(arm.shoulder, 'x', pitch, weight);
-  toward(arm.shoulder, 'y', arm.side * twist, weight);
-  toward(arm.shoulder, 'z', arm.side * out, weight);
-  toward(arm.elbow, 'x', elbow, weight);
-}
-
 function poseKickLegs(model, p, side, progress, weight) {
   const { g, legs, heightScale } = model;
   const release = p.kickRelease;
@@ -74,46 +48,6 @@ function poseKickLegs(model, p, side, progress, weight) {
   reachFoot(model, strike, target, kneePole, weight);
 }
 
-function applyClip(model, name, at, { mirror = false, weight = 1, arms = 1 } = {}) {
-  const pose = sampleClip(name, at, mirror);
-  const { pelvis, torso, head } = model;
-  [[pelvis, pose.body], [torso, pose.chest], [head, pose.head]].forEach(([joint, [x, y, z]]) => {
-    toward(joint, 'x', x, weight); toward(joint, 'y', y, weight); toward(joint, 'z', z, weight);
-  });
-  for (let i = 0; i < 2; i++) {
-    const leg = model.legs[i], arm = model.arms[i];
-    const [pitch, out, knee, ankle, twist] = i ? pose.rL : pose.lL;
-    toward(leg.hip, 'x', pitch, weight);
-    toward(leg.hip, 'y', arm.side * twist, weight);
-    toward(leg.hip, 'z', arm.side * out, weight);
-    toward(leg.knee, 'x', knee, weight);
-    toward(leg.ankle, 'x', ankle, weight);
-    const [raise, spread, elbow, turn] = i ? pose.rA : pose.lA;
-    poseArm(arm, raise, spread, elbow, weight * arms, turn);
-    const [x, y, z, w] = i ? pose.rH : pose.lH;
-    placeHand(model, arm, x, y, z, w * weight * arms);
-  }
-}
-
-// Body parts that may bear on the turf: joint, local offset, radius.
-function supports(model) {
-  if (model.supports) return model.supports;
-  const list = [[model.pelvis, 0, 0, 0, .15], [model.torso, 0, .36, 0, .15], [model.torso, 0, .12, 0, .14], [model.head, 0, .06, .02, .13]];
-  for (const { knee, ankle } of model.legs) list.push([knee, 0, 0, 0, .065], [ankle, 0, -.04, .16, .045], [ankle, 0, -.04, -.03, .05]);
-  for (const { elbow } of model.arms) list.push([elbow, 0, 0, 0, .05], [elbow, 0, -.29, 0, .05]);
-  return model.supports = list;
-}
-
-function restOnTurf(model, weight, liftOnly = false) {
-  model.g.updateMatrixWorld(true);
-  let lowest = Infinity;
-  for (const [joint, x, y, z, radius] of supports(model)) {
-    joint.localToWorld(point.set(x, y, z));
-    lowest = Math.min(lowest, point.y - radius * model.heightScale);
-  }
-  if (!liftOnly || lowest < .04) model.g.position.y += (.04 - lowest) * weight;
-}
-
 // The full-body clip that replaces locomotion, if any.
 function activeClip(p, progress) {
   if (p.fallTime > 0 || p.fallAmount > 0) {
@@ -125,97 +59,6 @@ function activeClip(p, progress) {
   if (p.emote === 'kneeSlide' && p.emoteTime > 0) return { name: 'kneeSlide', at: p.emoteTime };
   if (p.emote === 'despair' && p.emoteTime > 0) return { name: 'despair', at: p.emoteTime };
   return null;
-}
-
-// Celebration, dejection and protest gestures laid over standing or running.
-function poseEmote(model, p, run) {
-  const { torso, head, arms } = model;
-  const t = p.emoteTime || 0, on = smoothstep(t / .25);
-  const beat = Math.sin(t * 7.5);
-  switch (p.emote) {
-    case 'airplane': // arms out like wings, banking from side to side
-      for (const arm of arms) poseArm(arm, -.12, 1.42 + arm.side * Math.sin(t * 2.6) * .22, -.16, on);
-      torso.rotation.z += Math.sin(t * 2.6) * .20 * on;
-      toward(head, 'x', -.22, on);
-      break;
-    case 'sky': // one, then both arms thanking the sky
-      for (const arm of arms) {
-        const up = on * (arm.side === 1 ? 1 : smoothstep((t - 2.6) / .5));
-        poseArm(arm, -2.75 + beat * .06, .16, -.12, up);
-      }
-      toward(torso, 'x', -.12, on * (1 - run));
-      toward(head, 'x', -.62, on * smoothstep((t - 1.6) / .8));
-      break;
-    case 'fists': { // alternate pumps, roaring
-      const pump = smoothstep(.5 + beat * .8);
-      for (const arm of arms) poseArm(arm, arm.side === 1 ? -1.0 - pump * 1.1 : -.55, .28, -1.75 + pump * .35, on);
-      torso.rotation.x += (.10 - pump * .22) * on;
-      toward(head, 'x', -.25, on);
-      break;
-    }
-    case 'leap': { // spinning jump that lands wide with the arms thrown down
-      const landed = smoothstep((t - 3.05) / .2) * (1 - smoothstep((t - 4.9) / .5));
-      const flight = hump((t - 2.3) / .85);
-      for (const arm of arms) {
-        poseArm(arm, -1.5, .5, -1.6, on * (1 - landed) * (1 - flight) * .7);
-        poseArm(arm, -2.7, .35, -.35, flight);
-        poseArm(arm, .42, .62, -.12, landed);
-      }
-      toward(torso, 'x', -.24, landed);
-      toward(head, 'x', -.35, landed);
-      break;
-    }
-    case 'cheer': // both arms up, bouncing
-      for (const arm of arms) poseArm(arm, -2.55 + beat * .2, .32, -.35 + beat * .12, on);
-      toward(head, 'x', -.15, on);
-      break;
-    case 'highfive':
-      poseArm(arms[0], -2.0 + Math.sin(t * 9) * .3, .2, -.45, on);
-      poseArm(arms[1], -.9, .35, -1.5, on * .8);
-      break;
-    case 'hug':
-      for (const arm of arms) {
-        poseArm(arm, -1.42 - arm.side * .22, -.12, -.62, on);
-      }
-      torso.rotation.x += .20 * on;
-      toward(head, 'y', .55, on);
-      break;
-    case 'handsOnHead':
-      torso.rotation.x += .06 * on;
-      toward(head, 'x', .18, on);
-      for (const arm of arms) placeHand(model, arm, arm.side * .085, .90, .0, on);
-      break;
-    case 'handsOnHips':
-      torso.rotation.x += .10 * on;
-      toward(head, 'x', .42, on);
-      for (const arm of arms) placeHand(model, arm, arm.side * .19, .06, .035, on);
-      break;
-    case 'headDown':
-      torso.rotation.x += .20 * on;
-      toward(head, 'x', .55, on);
-      toward(head, 'y', Math.sin(t * 1.6) * .22, on);
-      for (const arm of arms) poseArm(arm, -.05, .06, -.12, on * .8);
-      break;
-    case 'bentOver': // hands on knees, getting the breath back
-      torso.rotation.x += .72 * on;
-      toward(head, 'x', -.1, on);
-      for (const arm of arms) poseArm(arm, -.98, .10, -.10, on);
-      break;
-    case 'appeal': { // "I got the ball": palms out, shaking the head
-      for (const arm of arms) poseArm(arm, -.72 + beat * .07, .58, -.95, on, -.5);
-      torso.rotation.x -= .06 * on;
-      toward(head, 'y', Math.sin(t * 6) * .32, on);
-      break;
-    }
-    case 'protest': // one arm thrown up towards the referee
-      poseArm(arms[1], -2.35 + beat * .14, .22, -.3, on);
-      poseArm(arms[0], -.5, .5, -.8, on);
-      torso.rotation.x += .08 * on;
-      break;
-    case 'point': // the keeper organises the line
-      poseArm(arms[p.id % 2], -1.5 + beat * .08, .35, -.15, on);
-      break;
-  }
 }
 
 export function posePlayer(model, p, ball, flight, dt) {
@@ -441,20 +284,7 @@ export function posePlayer(model, p, ball, flight, dt) {
     torso.rotation.x = lerp(-.12, .28, whip);
   }
 
-  // Idle life: breathing, weight shifting and small arm/head drift so
-  // standing players never freeze like mannequins.
-  const idleT = (p.animTime || 0) + (p.id || 0) * 1.37, idleAmt = (1 - run) * (1 - kick) * (1 - grounded) * (keeper ? 0 : 1);
-  if (idleAmt > 0 && p.animTime) {
-    const shift = Math.sin(idleT * .55);
-    pelvis.position.x += shift * .022 * idleAmt * (1 - ready);
-    torso.rotation.x += Math.sin(idleT * 1.9) * .012 * idleAmt;
-    torso.rotation.z += -shift * .022 * idleAmt;
-    head.rotation.y += Math.sin(idleT * .45 + (p.id || 0) * 1.7) * .10 * idleAmt;
-    for (let i = 0; i < 2; i++) {
-      arms[i].shoulder.rotation.z += arms[i].side * Math.sin(idleT * 1.1 + i * 2.4) * .03 * idleAmt;
-      arms[i].elbow.rotation.x += Math.sin(idleT * 1.3 + i * 1.1) * .05 * idleAmt;
-    }
-  }
+  if (!keeper) idleLife(model, p, (1 - run) * (1 - kick) * (1 - grounded), ready);
   if (p.emote && !clip) poseEmote(model, p, run);
 
   if (clip) {
@@ -484,7 +314,10 @@ export function posePlayer(model, p, ball, flight, dt) {
     elbowPole.set(arm.side, -.3, -.6);
     aimLimb(arm.shoulder, arm.elbow, .285, target.set(ball.x, ball.y - .06, ball.z), elbowPole, 1);
   }
-  if (dt !== undefined) settle(model, p, clip, dt);
+  if (dt !== undefined) {
+    const key = `${p.action}|${p.emote ?? ''}|${clip?.name ?? ''}|${(p.jumpPhase || 0) > 0}`;
+    settle(model, p, key, clip ? .22 : p.action === 'kick' || p.action === 'windup' ? .09 : p.emote ? .3 : .16, dt);
+  }
 }
 
 function footToBall(model, p, ball, side, weight) {
@@ -552,33 +385,4 @@ function poseKeeper(model, p, ball, keeper, saving) {
   const blend = parry ? Math.min(1, 3 * p.actionTime / p.actionDuration) : held ? 1
     : full > 0 ? near : p.keeperReach;
   poseGloves(model, p, ball, blend);
-}
-
-// Inertial blending: when the driving action changes, remember how far the
-// last displayed pose was from the new one and let that offset decay, so
-// steady motion is never lagged and contacts stay exact once settled.
-const identity = new THREE.Quaternion(), offset = new THREE.Quaternion();
-function settle(model, p, clip, dt) {
-  const joints = model.joints ??= [model.pelvis, model.torso, model.head,
-    ...model.legs.flatMap(l => [l.hip, l.knee, l.ankle]), ...model.arms.flatMap(a => [a.shoulder, a.elbow])];
-  const height = () => model.g.position.y;
-  const key = `${p.action}|${p.emote ?? ''}|${clip?.name ?? ''}|${(p.jumpPhase || 0) > 0}`;
-  let b = model.blend;
-  if (!b) b = model.blend = { key, age: 1, x: p.x, z: p.z, y: height(), lift: 0,
-    last: joints.map(o => o.quaternion.clone()), off: joints.map(() => new THREE.Quaternion()) };
-  if (Math.hypot(p.x - b.x, p.z - b.z) > 1.5) { b.key = key; b.age = 1; } // a cut, not a movement
-  else if (key !== b.key) {
-    b.key = key;
-    b.age = 0;
-    b.duration = clip ? .22 : p.action === 'kick' || p.action === 'windup' ? .09 : p.emote ? .3 : .16;
-    b.lift = b.y - height();
-    joints.forEach((o, i) => b.off[i].copy(b.last[i]).multiply(offset.copy(o.quaternion).invert()));
-  } else b.age += dt / (b.duration || .16);
-  if (b.age < 1) {
-    const weight = 1 - smoothstep(b.age);
-    joints.forEach((o, i) => o.quaternion.premultiply(offset.copy(identity).slerp(b.off[i], weight)));
-    model.g.position.y += b.lift * weight;
-  }
-  b.x = p.x; b.z = p.z; b.y = height();
-  joints.forEach((o, i) => b.last[i].copy(o.quaternion));
 }

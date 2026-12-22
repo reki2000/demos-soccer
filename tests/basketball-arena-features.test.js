@@ -2,16 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {HAIRSTYLES} from '../src/face.js';
-import {BasketballMatch} from '../basketball/simulation.js';
-import {jumpHeight,runningBodyPose,startJump,advanceJumps} from '../basketball/athletic-motion.js';
+import {BasketballMatch,SQUADS} from '../basketball/simulation.js';
+import {createAthlete} from '../basketball/athlete.js';
+import {jumpHeight,startJump,advanceJumps} from '../basketball/athletic-motion.js';
+import {gaitPose} from '../src/gait.js';
 import {runningLegPose} from '../basketball/leg-gait.js';
 import {sidelineLayout} from '../basketball/sideline.js';
 import {ArenaAudio,crowdReaction} from '../basketball/audio.js';
 
 test('running raises the entire body and swings one foot into a lifted recovery',()=>{
-  const still=runningBodyPose(.6,0),running=runningBodyPose(.6,3);
-  assert.equal(still.bounce,0);
-  assert.ok(running.bounce>.07);
+  const heights=Array.from({length:24},(_,i)=>gaitPose(i/24*Math.PI*2,3).hipOffset);
+  assert.equal(Math.abs(gaitPose(.6,0).hipOffset),0);
+  assert.ok(Math.max(...heights)-Math.min(...heights)>.02);
   const swing=runningLegPose(Math.PI*1.6,3,false,-1);
   const support=runningLegPose(Math.PI*.2,3,false,-1);
   assert.ok(swing.lift>.27);
@@ -42,7 +44,7 @@ test('shooters and nearby defenders jump; rebounders jump to contest the rebound
   assert.equal(game.players[5].jump.type,'contest');
   game.updateFlight(game.flight.duration);
   assert.equal(game.flight.kind,'rebound');
-  game.updateFlight(game.flight.duration*.4);
+  game.updateFlight(game.flight.duration-.4);
   assert.ok(game.players.some(p=>p.jump?.type==='rebound'));
 });
 
@@ -114,7 +116,7 @@ test("shot release rises with the shooter's jump instead of staying at ground he
   match.shoot();
   const baseline=match.flight.release.y;
   let maxJumpY=0;
-  for(let i=0;i<24;i++){
+  for(let i=0;i<44;i++){
     match.update(.01);
     maxJumpY=Math.max(maxJumpY,match.flight?.release?.y??0);
   }
@@ -195,19 +197,16 @@ test('basketball default camera is the ball-follow mode',()=>{
   assert.match(html,/id="camera-label">BALL FOLLOW</);
 });
 
-test('basketball athletes have faces, varied hair and a hip-pivot torso',()=>{
-  const scene=readFileSync(new URL('../basketball/scene.js',import.meta.url),'utf8');
-  assert.match(scene,/buildImportedHead/);
-  assert.match(scene,/HAIRSTYLES\[/);
+test('basketball athletes have faces, varied hair and a body hanging from the hips',()=>{
+  const source=readFileSync(new URL('../basketball/athlete.js',import.meta.url),'utf8');
+  assert.match(source,/buildImportedHead\(head, material, \{/);
+  assert.match(source,/f: 1\.02/);
+  assert.match(source,/HAIRSTYLES\[/);
   assert.ok(['sidepart','afro'].every(style=>HAIRSTYLES.includes(style)));
-  assert.match(scene,/torso\.position\.y = \.99/);
-  assert.match(scene,/\.99\+\(guard\?/);
-});
-
-test('basketball heads use the shared imported head at 1.02 scale',()=>{
-  const scene=readFileSync(new URL('../basketball/scene.js',import.meta.url),'utf8');
-  assert.match(scene,/buildImportedHead\(head, material, \{/);
-  assert.match(scene,/f: 1\.02/);
+  const model=createAthlete(new BasketballMatch().players[0],SQUADS[0]);
+  assert.equal(model.torso.parent,model.pelvis);
+  assert.ok(model.legs.every(l=>l.hip.parent===model.pelvis));
+  assert.ok(Math.abs(model.pelvis.position.y-.99)<.04);
 });
 
 test('basketball play-by-play speaks faster than the default rate',()=>{

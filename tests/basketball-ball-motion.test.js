@@ -113,7 +113,11 @@ test('free throw setup returns the ball in a continuous path to the shooter',()=
   const start={...game.ball};
   game.updateFreeThrows(.1);
   assert.ok(distance(start,game.ball)<1);
-  game.updateFreeThrows(3);
+  for(let i=0,last=start;i<240 && ft.state==='setup';i++){
+    last={...game.ball};
+    game.updateFreeThrows(.05);
+    assert.ok(distance(last,game.ball)<.8);
+  }
   assert.equal(ft.state,'flight');
   assert.ok(distance(game.ball,ft.start)<1e-9);
 });
