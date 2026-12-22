@@ -99,8 +99,8 @@ export function addHand(parent, side, material, plain, { y = 0, size = 1 } = {})
   return { mesh, plain, side };
 }
 
-const FISTS = new Set(['fists', 'flex', 'pound']);
-const PALMS = new Set(['airplane', 'cheer', 'highfive', 'hug', 'leap', 'appeal', 'clap', 'handsOnHead', 'bentOver', 'protest']);
+const FISTS = new Set(['badge', 'fists', 'flex', 'pound']);
+const PALMS = new Set(['piggyback', 'heart', 'airplane', 'cheer', 'highfive', 'hug', 'leap', 'appeal', 'clap', 'handsOnHead', 'bentOver', 'protest']);
 // Which shape, how strongly, and where the palm faces (forearm turn).
 function gesture(model, p, side) {
   const natural = -side * Math.PI / 2, main = side === model.arms[1].side, still = { shape: 'relaxed', weight: 0, turn: natural };

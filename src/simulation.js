@@ -3,6 +3,8 @@ import {gloveReach,keeperHold} from './keeper.js';
 import { isDown, flightPoint, descentPoint, leapLead, startLeap, updateLeap, startDive, updateDive, endDive, diveLeft,
   startFall, updateFall, idleTick } from './player-actions.js';
 import { strideFrequency,strideTempo } from './gait.js';
+import { GOAL_LINE, SPOT, inBox, freeKickPlan, waitingSpots } from './set-play.js';
+import { offsideLine, isOffside, cardFor, book } from './rules.js';
 
 function receivingAngle(vx, vz, direction, opening) {
   const source=Math.atan2(-vx,-vz), exit=Math.atan2(direction,0);
@@ -10,14 +12,14 @@ function receivingAngle(vx, vz, direction, opening) {
 }
 
 export const countries = [
- {id:'japan',name:'日本',english:'JAPAN',code:'JPN',flag:'🇯🇵',shirt:0x245cde,shorts:0xf4f1e5},
- {id:'brazil',name:'ブラジル',english:'BRAZIL',code:'BRA',flag:'🇧🇷',shirt:0xf4d44b,shorts:0x234faf},
- {id:'france',name:'フランス',english:'FRANCE',code:'FRA',flag:'🇫🇷',shirt:0x253875,shorts:0xf4f1e5},
- {id:'argentina',name:'アルゼンチン',english:'ARGENTINA',code:'ARG',flag:'🇦🇷',shirt:0x9edbf0,shorts:0x222c36},
- {id:'england',name:'イングランド',english:'ENGLAND',code:'ENG',flag:'🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}',shirt:0xf1f0e6,shorts:0x24365e},
- {id:'germany',name:'ドイツ',english:'GERMANY',code:'GER',flag:'🇩🇪',shirt:0xeeeade,shorts:0x20252a},
- {id:'spain',name:'スペイン',english:'SPAIN',code:'ESP',flag:'🇪🇸',shirt:0xb52c37,shorts:0x233464},
- {id:'portugal',name:'ポルトガル',english:'PORTUGAL',code:'POR',flag:'🇵🇹',shirt:0xb63737,shorts:0x29634c}
+ {id:'japan',name:'日本',english:'JAPAN',code:'JPN',flag:'🇯🇵',shirt:0x245cde,shorts:0xf4f1e5,pattern:'waves',accent:0x7fa6ff},
+ {id:'brazil',name:'ブラジル',english:'BRAZIL',code:'BRA',flag:'🇧🇷',shirt:0xf4d44b,shorts:0x234faf,pattern:'yoke',accent:0x2c8a4e},
+ {id:'france',name:'フランス',english:'FRANCE',code:'FRA',flag:'🇫🇷',shirt:0x253875,shorts:0xf4f1e5,pattern:'hoop',accent:0xd23b45,accent2:0xf4f1e5},
+ {id:'argentina',name:'アルゼンチン',english:'ARGENTINA',code:'ARG',flag:'🇦🇷',shirt:0x9edbf0,shorts:0x222c36,pattern:'stripes',accent:0xf7f7f2},
+ {id:'england',name:'イングランド',english:'ENGLAND',code:'ENG',flag:'🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}',shirt:0xf1f0e6,shorts:0x24365e,pattern:'yoke',accent:0xc43a44},
+ {id:'germany',name:'ドイツ',english:'GERMANY',code:'GER',flag:'🇩🇪',shirt:0xeeeade,shorts:0x20252a,pattern:'hoop',accent:0x20252a,accent2:0xd8a92f},
+ {id:'spain',name:'スペイン',english:'SPAIN',code:'ESP',flag:'🇪🇸',shirt:0xb52c37,shorts:0x233464,pattern:'pinstripes',accent:0xe9b93c},
+ {id:'portugal',name:'ポルトガル',english:'PORTUGAL',code:'POR',flag:'🇵🇹',shirt:0xb63737,shorts:0x29634c,pattern:'band',accent:0xe3c04a,accent2:0x29634c}
 ];
 export const formations={
  '4-3-3':[[-49,0],[-32,-24],[-34,-8],[-34,8],[-32,24],[-12,-18],[-17,0],[-12,18],[10,-24],[16,0],[10,24]],
@@ -26,7 +28,8 @@ export const formations={
 };
 
 // How a scorer celebrates once clear of the box, and how the beaten side takes it.
-const CELEBRATIONS = ['kneeSlide', 'leap', 'airplane', 'sky', 'fists'];
+const CELEBRATIONS = ['kneeSlide', 'leap', 'airplane', 'sky', 'fists', 'heart', 'badge'];
+const CELEBRATE_TIME = 8.6;
 const DEJECTION = ['handsOnHead', 'handsOnHips', 'headDown', 'bentOver'];
 // How much of the way to the next touch the ball is ahead of the runner:
 // tight control rolls evenly, a knock-on is struck hard and then slows.
@@ -84,17 +87,23 @@ export class Match {
     this.miscontrols = [0, 0];
     this.throwIns = [0, 0];
     this.duels = [0, 0];
+    this.offsides = [0, 0];
+    this.corners = [0, 0];
+    this.cards = [{ yellow: 0, red: 0 }, { yellow: 0, red: 0 }];
+    this.offside = null;
+    this.tainted = null;
     this.players = Array.from({ length: 22 }, (_, id) => ({
       id, team: id < 11 ? 0 : 1, slot: id % 11, turnRate: 0, phase: id * .8, decisionIn: this.random() * 1.4,
       pace: .91 + this.random() * .18, personality: this.random(), actionDuration: 0, keeperReach: 0, keeperDive: 0,
-      feintCooldown: this.random() * 3,
+      feintCooldown: this.random() * 3, yellow: 0, sentOff: false, gone: false,
     }));
+    this.onPitch = [...this.players];
     this.kickoff(0);
   }
 
   kickoff(team) {
     this.haltPlayers();
-    for (const p of this.players) {
+    for (const p of this.onPitch) {
       Object.assign(p, this.restartPosition(p, team));
       p.angle = Math.atan2(this.direction(p.team), 0);
       p.intent = { x: p.x, z: p.z, role: 'hold' };
@@ -103,14 +112,38 @@ export class Match {
     }
     this.dropPlay();
     this.lastTouch = team;
-    this.owner = this.players[team * 11 + 9];
+    this.owner = this.starter(team);
+    this.offside = this.tainted = null;
     this.lastTouchPlayer = this.owner.id;
     this.ball = { x: 0, z: 0, y: .15 };
     this.cooldown = 1.2;
   }
 
-  haltPlayers() {
+  // Centre forward, or whoever is left up front.
+  starter(team) {
+    const nine = this.players[team * 11 + 9];
+    return nine.sentOff ? this.onPitch.filter(p => p.team === team).at(-1) : nine;
+  }
+
+  sendOff(p) {
+    p.sentOff = true;
+    this.onPitch = this.players.filter(q => !q.sentOff);
+    this.standStill(p);
+    p.emoteDelay = 0;
+  }
+
+  // A dismissed player trudges to the tunnel while the game goes on.
+  updateDismissed(dt) {
     for (const p of this.players) {
+      if (!p.sentOff || p.gone) continue;
+      p.gone = this.walkTo(p, { x: 0, z: 36.6 }, 2.4, dt);
+      p.emote = 'headDown';
+      p.emoteTime = (p.emoteTime || 0) + dt;
+    }
+  }
+
+  haltPlayers() {
+    for (const p of this.onPitch) {
       this.standStill(p);
       endDive(p);
       Object.assign(p, { jump: 0, jumpPhase: 0, leap: null, slideTime: 0, coastX: 0, coastZ: 0,
@@ -130,11 +163,16 @@ export class Match {
 
   // The whistle: play is dead, but bodies keep their momentum, land their
   // jumps and finish their dives instead of freezing mid-stride.
-  stopForRestart(type, team, seconds, spot = null) {
+  // `extra` says why: { call, card, focus } for officials, captions and camera.
+  stopForRestart(type, team, seconds, spot = null, extra = null) {
     this.pause = seconds;
-    this.restart = { type, team, spot };
+    this.restart = { type, team, spot, elapsed: 0, ...extra };
+    this.offside = this.tainted = null;
     this.dropPlay();
-    for (const p of this.players) {
+    if (spot && type !== 'throwIn') {
+      this.restart.spots = waitingSpots(this, type, team, spot, this.setPieceTaker(type, team, spot));
+    }
+    for (const p of this.onPitch) {
       const { vx = 0, vz = 0, speed = 0, running = 0 } = p;
       const sliding = p.slideTime > 0 || p.action === 'slideup';
       this.standStill(p);
@@ -144,9 +182,17 @@ export class Match {
   }
 
   updatePause(dt) {
-    const { type, spot } = this.restart;
+    const { type, spot, spots, card } = this.restart;
+    this.restart.elapsed += dt;
+    if (card && !card.shown && this.restart.elapsed > 1.9) {
+      const offender = this.players[card.player];
+      card.shown = book(this, offender, card.type);
+      this.onEvent(card.shown === 'red' ? 'RED CARD' : 'YELLOW CARD',
+        card.shown === 'red' ? (card.type === 'red' ? '一発退場' : '2枚目の警告で退場') : '危険な接触に警告');
+      if (card.shown === 'red') this.sendOff(offender);
+    }
     const walker = spot && type !== 'halftime' && this.setPieceTaker(type, this.restart.team, spot);
-    for (const p of this.players) {
+    for (const p of this.onPitch) {
       idleTick(p, dt);
       if (isDown(p)) continue;
       const coast = Math.hypot(p.coastX || 0, p.coastZ || 0);
@@ -162,12 +208,22 @@ export class Match {
         p.speed = coast * keep;
         p.running = clamp(p.speed / 4, 0, 1);
         p.phase += dt * Math.PI * 2 * strideFrequency(p.speed) * strideTempo(p);
+      } else if (spots?.has(p.id) && this.restart.elapsed > .5 + p.personality * .8) {
+        this.takePosition(p, spots.get(p.id), spot, dt);
+        p.animTime -= dt;
       } else {
         p.coastX = p.coastZ = 0;
         p.speed = p.running = 0;
         this.turnTo(p, this.restart.spot ?? this.ball, dt, 2.5);
       }
     }
+    // Nobody restarts before the taker has reached the ball.
+    if (walker && this.pause === 0 && this.restart.elapsed < 9 && distance(walker, spot) > 1.2) this.pause = .01;
+  }
+
+  takePosition(p, place, spot, dt) {
+    if (distance(p, place) > .4) this.walkTo(p, place, 5.4 * p.pace, dt);
+    else { this.standDown(p, dt); this.turnTo(p, spot, dt, 4); }
   }
 
   turnTo(p, point, dt, rate) {
@@ -183,7 +239,7 @@ export class Match {
   }
 
   resumeRestart() {
-    const { type, team, spot } = this.restart;
+    const { type, team, spot, spots } = this.restart;
     this.restart = null;
     if (type === 'halftime') {
       this.half = 2;
@@ -191,24 +247,25 @@ export class Match {
       this.onEvent('SECOND HALF', '陣地を交代して、後半キックオフ');
     } else if (type === 'kickoff') {
       this.kickoff(team);
-    } else if (['throwIn', 'freeKick', 'corner'].includes(type)) {
-      this.beginSetPiece(type, team, spot);
+    } else if (['throwIn', 'freeKick', 'corner', 'penalty'].includes(type)) {
+      this.beginSetPiece(type, team, spot, spots);
     } else {
-      this.beginSetPiece('goalKick', team, { x: -47 * this.direction(team), z: 0 });
+      this.beginSetPiece('goalKick', team, { x: -47 * this.direction(team), z: 0 }, spots);
     }
   }
 
-  kick(target, shot = false, header = false, incomingSpeed = 18) {
+  // `plan` {x, z, peak, speed} sends the ball to a chosen point instead.
+  kick(target, shot = false, header = false, incomingSpeed = 18, plan = null) {
     const p = this.owner;
     if (!p) return;
     const dir = this.direction(p.team);
     const range = shot ? 0 : distance(p, target);
     const lead = header ? 0 : Math.min(1.1, range / 24);
-    const through = !shot && !header && (target.slot >= 8 || this.settings[p.team].tactic === 'counter')
+    const through = !plan && !shot && !header && (target.slot >= 8 || this.settings[p.team].tactic === 'counter')
       && this.random() < .55 ? 3 + this.random() * 5 : 0;
     const error = header ? .6 : .35 + range * .055;
-    const tx = shot ? dir * 54 : target.x + (target.vx || 0) * lead + dir * through + (this.random() - .5) * error;
-    const tz = shot ? (this.random() - .5) * 9 : target.z + (target.vz || 0) * lead + (this.random() - .5) * error;
+    const tx = plan ? plan.x : shot ? dir * 54 : target.x + (target.vx || 0) * lead + dir * through + (this.random() - .5) * error;
+    const tz = plan ? plan.z : shot ? (this.random() - .5) * (header ? 14 : 10) : target.z + (target.vz || 0) * lead + (this.random() - .5) * error;
     this.lastTouch = p.team;
     this.lastTouchPlayer = p.id;
     this.loose = null;
@@ -231,14 +288,19 @@ export class Match {
       // The receiver either attacks a lofted ball in the air or lets it drop to the chest.
       settle: peak > 2.5 && this.random() < .5,
     };
+    if (plan) Object.assign(this.flight, { peak: plan.peak, lofted: plan.peak > 2.5, duration: length / plan.speed, settle: false, cross: !!plan.cross });
+    // Judged when the ball is played; it only counts once they touch it.
+    this.offside = !shot && isOffside(this, target) && target.x * dir > this.ball.x * dir
+      ? { player: target.id, team: p.team, spot: { x: target.x, z: target.z }, missed: 1 - this.random() < .22 } : null;
     if (header) {
       // A header redirects only part of the incoming energy; gravity then brings it down.
-      const outgoingSpeed = clamp((Number.isFinite(incomingSpeed) ? incomingSpeed : 18) * .38, 4, 9);
+      const outgoingSpeed = shot ? clamp(incomingSpeed * .75 || 12, 10, 14)
+        : plan ? plan.speed : clamp((Number.isFinite(incomingSpeed) ? incomingSpeed : 18) * .38, 4, 9);
       this.flight.vx = (tx - this.ball.x) / Math.max(length, .1) * outgoingSpeed;
       this.flight.vz = (tz - this.ball.z) / Math.max(length, .1) * outgoingSpeed;
-      this.flight.vy = .4;
+      this.flight.vy = plan?.vy ?? .4;
       this.flight.elapsed = 0;
-      this.flight.duration = (.4 + Math.sqrt(.16 + 19.6 * Math.max(.01, this.ball.y - .15))) / 9.8;
+      this.flight.duration = (this.flight.vy + Math.sqrt(this.flight.vy ** 2 + 19.6 * Math.max(.01, this.ball.y - .15))) / 9.8;
     }
     if (shot) {
       this.shots[p.team]++;
@@ -251,6 +313,7 @@ export class Match {
   update(dt) {
     if (this.ended || !Number.isFinite(dt) || dt <= 0) return;
     this.updateBodies(dt);
+    this.updateDismissed(dt);
     if (this.celebration) { this.updateCelebration(dt); return; }
     if (this.pause > 0) {
       this.pause = Math.max(0, this.pause - dt);
@@ -288,7 +351,7 @@ export class Match {
   }
 
   updateBodies(dt) {
-    for (const p of this.players) {
+    for (const p of this.onPitch) {
       updateFall(p, dt);
       updateDive(p, dt);
       updateLeap(p, dt);
@@ -300,15 +363,15 @@ export class Match {
     const dir = this.direction(p.team);
     let x = (p.slot === 0 ? f[0] : Math.min(-3, f[0] - 12)) * dir;
     const z = f[1] * dir;
-    if (p.id === restartingTeam * 11 + 9) return { x: -.8 * dir, z: 0 };
+    if (p === this.starter(restartingTeam)) return { x: -.8 * dir, z: 0 };
     if (p.team !== restartingTeam && p.slot !== 0 && Math.hypot(x, z) < 9.15) x = -9.5 * dir;
     return { x, z };
   }
 
   startCelebration(team, restartingTeam) {
     const scorer = this.players[this.lastTouchPlayer]?.team === team
-      ? this.players[this.lastTouchPlayer] : this.players[team * 11 + 9];
-    const friends = byDistance(this.players.filter(p => p.team === team && p !== scorer && p.slot !== 0), scorer).slice(0, 3).map(p => p.id);
+      ? this.players[this.lastTouchPlayer] : this.starter(team);
+    const friends = byDistance(this.onPitch.filter(p => p.team === team && p !== scorer && p.slot !== 0), scorer).slice(0, 6).map(p => p.id);
     const flight = this.flight;
     const velocity = {
       vx: this.loose?.vx ?? flight?.vx ?? (flight ? (flight.tx-flight.x)/flight.duration : this.direction(team)*6),
@@ -316,6 +379,7 @@ export class Match {
       vy: this.loose?.vy ?? (flight?.header ? flight.vy-9.8*flight.elapsed :
         flight ? (.15-(flight.startY??.15)+4*(flight.peak??1.3)*(1-2*flight.progress))/flight.duration : 0),
     };
+    const review = this.tainted?.team === team ? this.tainted : null;
     this.stopForRestart('kickoff', restartingTeam, 0);
     const laneSide = scorer.z >= 0 ? 1 : -1;
     // One fixed destination: the corner arc on the scorer's side. The old
@@ -324,10 +388,10 @@ export class Match {
     // toward the touchline instead of running a celebration line.
     const target = { x: this.direction(team) * 46.5, z: laneSide * 29 };
     const style = CELEBRATIONS[Math.min(CELEBRATIONS.length - 1, Math.floor(this.random() * CELEBRATIONS.length))];
-    this.celebration = { team, restartingTeam, scorer: scorer.id, friends, elapsed: 0, phase: 'celebrate', laneSide, target, velocity, style };
+    this.celebration = { team, restartingTeam, scorer: scorer.id, friends, elapsed: 0, phase: 'celebrate', laneSide, target, velocity, style, review };
     scorer.action = 'celebrate';
-    for (const p of this.players) {
-      p.emoteTime = 0;
+    for (const p of this.onPitch) {
+      p.emoteTime = p.ride = 0;
       if (p.team === team) p.emote = p === scorer ? (style === 'kneeSlide' ? 'fists' : style) : p.id % 2 ? 'fists' : 'cheer';
       else p.emote = p.slot === 0 ? 'despair' : DEJECTION[p.id % DEJECTION.length];
       p.emoteDelay = p === scorer ? .12 : p.team === team ? .15 + p.personality * .35 : .4 + p.personality * .9;
@@ -376,14 +440,14 @@ export class Match {
         }
       }
       this.updateScorer(c, scorer, dt);
-      for (const p of this.players) {
+      for (const p of this.onPitch) {
         this.updateEmote(p, dt);
         if (p === scorer) continue;
         const index = c.friends.indexOf(p.id);
         if (index >= 0) this.joinScorer(c, p, scorer, index, dt);
         else if (p.team === c.team) {
           // The rest jog over and stop a few metres short; the keeper celebrates alone.
-          if (p.slot === 0 || distance(p, scorer) < 4.5 + p.slot * .4) { this.standDown(p, dt); this.turnTo(p, scorer, dt, 5); }
+          if (p.slot === 0 || distance(p, scorer) < 2.3 + p.slot * .14) { this.standDown(p, dt); this.turnTo(p, scorer, dt, 5); }
           else this.walkTo(p, scorer, 4.2 * p.pace, dt);
           p.action = 'celebrate';
         } else {
@@ -393,16 +457,18 @@ export class Match {
           else this.standDown(p, dt);
         }
       }
-      if (c.elapsed >= 6.4) {
-        c.phase = 'return';
+      if (c.elapsed >= CELEBRATE_TIME) {
+        c.phase = c.review ? 'review' : 'return';
         c.elapsed = 0;
-        this.ball = { x: 0, z: 0, y: .15 };
-        this.players.forEach(p => { p.action = 'idle'; p.emote = null; p.emoteTime = 0; });
+        this.ball = c.review ? { ...c.review.spot, y: .15 } : { x: 0, z: 0, y: .15 };
+        if (c.review) this.onEvent('VAR CHECK', 'オフサイドの可能性を確認中');
+        this.onPitch.forEach(p => { p.action = 'idle'; p.emote = null; p.emoteTime = p.ride = p.jump = 0; });
       }
       return;
     }
+    if (c.phase === 'review') { this.updateReview(c, dt); return; }
     let allReady = true;
-    for (const p of this.players) {
+    for (const p of this.onPitch) {
       const spot = this.restartPosition(p, c.restartingTeam);
       const ready = this.walkTo(p, spot, clamp(distance(p, spot) * .28, 2.2, 5.8) * p.pace, dt);
       if (!ready) allReady = false;
@@ -415,6 +481,47 @@ export class Match {
       this.kickoff(team);
       this.onEvent('KICK OFF', '両チームが陣地に戻り、試合再開');
     }
+  }
+
+  // Everyone waits for the referee; the flag that stayed down is put right.
+  updateReview(c, dt) {
+    for (const p of this.onPitch) {
+      idleTick(p, dt);
+      if (isDown(p)) continue;
+      this.standDown(p, dt);
+      p.animTime -= dt;
+      this.turnTo(p, { x: this.direction(c.team) * 30, z: 0 }, dt, 3);
+    }
+    if (!c.overturned && c.elapsed > 3.4) {
+      c.overturned = true;
+      this.score[c.team]--;
+      this.offsides[c.team]++;
+      for (const p of this.onPitch) if (p.slot) this.gesture(p, p.team !== c.team ? 'fists' : p.id % 2 ? 'handsOnHead' : 'protest', 1.8);
+      this.onEvent('NO GOAL', 'VAR · オフサイドで得点取り消し');
+    }
+    if (c.elapsed < 5.8) return;
+    this.celebration = null;
+    this.stopForRestart('freeKick', 1 - c.team, 1.5, { ...c.review.spot }, { call: 'review' });
+  }
+
+  callOffside(p) {
+    const { spot, team } = this.offside;
+    this.offsides[team]++;
+    this.stopForRestart('freeKick', 1 - team, 2.6, { x: clamp(spot.x, -50, 50), z: clamp(spot.z, -32, 32) }, { call: 'offside', focus: p.id });
+    this.gesture(p, p.id % 2 ? 'handsOnHead' : 'protest', 1.8);
+    this.onEvent('OFFSIDE', 'オフサイドの判定');
+  }
+
+  // Someone has the ball under control: settle whether they were offside.
+  judgeTouch(p) {
+    if (this.tainted && this.tainted.team !== p.team) this.tainted = null;
+    const call = this.offside;
+    this.offside = null;
+    if (call?.player !== p.id) return false;
+    if (call.missed) { this.tainted = call; return false; }
+    this.offside = call;
+    this.callOffside(p);
+    return true;
   }
 
   standDown(p, dt) {
@@ -463,34 +570,53 @@ export class Match {
     } else this.walkTo(scorer, c.target, (t < 1.8 ? 6 : 4.6) * scorer.pace, dt);
   }
 
+  // The first friend jumps on the scorer's back, two hug from the sides and
+  // the others close the ring.
   joinScorer(c, p, scorer, index, dt) {
     const settled = scorer.speed < .6 && c.elapsed > 1.5;
-    const down = scorer.emote === 'kneeSlide';
-    const side = settled && !down ? [.50, -.52, .95][index] : [1.05, -1.1, 1.6][index];
-    const behind = settled && !down ? [-.12, -.1, -.75][index] : [.05, -.4, -1.3][index];
+    const down = scorer.emote === 'kneeSlide' || !!scorer.leap;
+    const ring = settled ? (down ? 1.25 : 1.05) : 2;
+    const [side, behind] = settled && !down && index < 3 ? [[0, -.62], [.50, -.12], [-.52, -.1]][index]
+      : index < 3 ? [[1.05, .05], [-1.1, -.4], [1.6, -1.3]][index]
+      : [Math.sin((index - 4) * .95) * ring, Math.cos((index - 4) * .95) * ring * (settled ? 1 : -1)];
     const spot = {
       x: scorer.x + Math.cos(scorer.angle) * side + Math.sin(scorer.angle) * behind,
       z: scorer.z - Math.sin(scorer.angle) * side + Math.cos(scorer.angle) * behind,
     };
+    if (index === 0 && settled && !down && !p.ride && c.elapsed < CELEBRATE_TIME - 2.2 && distance(p, spot) < .3) p.ride = .001;
+    if (p.ride) { this.rideOn(c, p, scorer, dt); return; }
     this.walkTo(p, spot, 6.6, dt);
     const near = distance(p, scorer) < 2.4;
     let emote = p.id % 2 ? 'fists' : 'cheer', action = 'celebrate';
     if (near && index === 0 && !settled) { emote = 'highfive'; action = 'highfive'; }
-    else if (near && settled && index < 2 && !down) emote = 'hug';
+    else if (near && settled && !down && distance(p, spot) < .5) emote = 'hug';
     if (near) {
       if (settled) this.turnTo(p, scorer, dt, 6);
       else p.angle += angleDelta(scorer.angle, p.angle) * damp(dt, 6);
-      if (settled && index === 2 && !p.leap && this.random() < dt * 1.6) startLeap(p, .22);
+      if (settled && index > 3 && !p.leap && this.random() < dt * .8) startLeap(p, .2);
     }
     if (p.emote !== emote) { p.emote = emote; p.emoteTime = 0; }
     p.action = action;
+  }
+
+  rideOn(c, p, scorer, dt) {
+    const off = c.elapsed > CELEBRATE_TIME - .7 || scorer.speed > .8;
+    p.ride = clamp(p.ride + dt * (off ? -2.4 : 2.6), 0, 1);
+    const up = smoothstep(p.ride), behind = .62 - .33 * up;
+    p.x = scorer.x - Math.sin(scorer.angle) * behind;
+    p.z = scorer.z - Math.cos(scorer.angle) * behind;
+    p.angle += angleDelta(scorer.angle, p.angle) * damp(dt, 10);
+    p.jump = .52 * up + .10 * Math.sin(Math.PI * p.ride);
+    p.speed = p.running = 0;
+    if (p.emote !== 'piggyback') { p.emote = 'piggyback'; p.emoteTime = 0; }
+    p.action = 'celebrate';
   }
 
   releaseLoose(vx, vz, vy, team) {
     this.dropPlay();
     this.lastTouch = team;
     this.loose = { vx, vz, vy, age: 0 };
-    for (const p of this.players) p.decisionIn = Math.min(p.decisionIn, .2);
+    for (const p of this.onPitch) p.decisionIn = Math.min(p.decisionIn, .2);
   }
 
   updateLoose(dt) {
@@ -499,7 +625,7 @@ export class Match {
     rollBall(this.ball, loose, dt, .38, 1.1, .1);
     if (this.checkBoundary()) return;
     if (loose.age < .22 || this.ball.y > .9) return;
-    const winner = byDistance(this.players.filter(p => !isDown(p) && distance(p, this.ball) < 1.15), this.ball)[0];
+    const winner = byDistance(this.onPitch.filter(p => !isDown(p) && distance(p, this.ball) < 1.15), this.ball)[0];
     if (winner) this.startControl(winner, this.ball.y > .65 ? 'cushion' : 'foot');
   }
 
@@ -523,11 +649,12 @@ export class Match {
       this.startCelebration(attacking, defending);
       this.onEvent('GOAL!', `${attacking === 0 ? 'HOME' : 'AWAY'} のゴール！`);
     } else if (this.lastTouch === defending) {
-      this.stopForRestart('corner', attacking, 1.5, { x: end * 52, z: (b.z < 0 ? -1 : 1) * 33.5 });
+      this.corners[attacking]++;
+      this.stopForRestart('corner', attacking, 3.4, { x: end * 52, z: (b.z < 0 ? -1 : 1) * 33.5 });
       this.onEvent('CORNER KICK', 'コーナーキック');
     } else {
       const shooter = this.flight?.shot || this.flight?.header ? this.players[this.lastTouchPlayer] : null;
-      this.stopForRestart('goalKick', defending, 1.5, { x: end * 47, z: 0 });
+      this.stopForRestart('goalKick', defending, shooter ? 1.9 : 1.5, { x: end * 47, z: 0 }, { focus: shooter?.id });
       // So close: the shooter cannot believe it.
       this.gesture(shooter, shooter?.id % 2 ? 'handsOnHead' : 'handsOnHips', 1.4);
       this.onEvent('GOAL KICK', 'ゴールキック');
@@ -536,11 +663,11 @@ export class Match {
   }
 
   setPieceTaker(type, team, spot) {
-    return type === 'goalKick' ? this.players[team * 11]
-      : byDistance(this.players.filter(p => p.team === team && p.slot !== 0), spot)[0];
+    return type === 'goalKick' ? this.players[team * 11] : type === 'penalty' ? this.starter(team)
+      : byDistance(this.onPitch.filter(p => p.team === team && p.slot !== 0), spot)[0];
   }
 
-  beginSetPiece(type, team, spot) {
+  beginSetPiece(type, team, spot, spots = null) {
     const taker = this.setPieceTaker(type, team, spot);
     endDive(taker);
     taker.action = 'idle';
@@ -549,12 +676,13 @@ export class Match {
     taker.x = spot.x;
     taker.z = spot.z;
     taker.vx = taker.vz = 0;
-    const targets = this.players.filter(p => p.team === team && p !== taker && p.slot !== 0)
+    const targets = this.onPitch.filter(p => p.team === team && p !== taker && p.slot !== 0)
       .sort((a, b) => type === 'goalKick' ? Math.abs(distance(a, spot) - 27) - Math.abs(distance(b, spot) - 27)
         : distance(a, spot) - distance(b, spot));
     const target = targets[0];
-    const shoot = type === 'freeKick' && 52.5 - spot.x * this.direction(team) < 30 && Math.abs(spot.z) < 22;
-    const aim = shoot ? { x: 54 * this.direction(team), z: 0 } : target;
+    const plan = type === 'corner' ? 'cross' : type === 'penalty' ? 'shoot' : type === 'freeKick' ? freeKickPlan(this, team, spot) : 'pass';
+    const shoot = plan === 'shoot';
+    const aim = shoot ? { x: 54 * this.direction(team), z: 0 } : plan === 'cross' ? { x: 44 * this.direction(team), z: 0 } : target;
     const dx = aim.x - spot.x, dz = aim.z - spot.z, length = Math.max(.01, Math.hypot(dx, dz));
     const direction = { x: dx / length, z: dz / length };
     taker.angle = type === 'throwIn' ? (spot.z > 0 ? Math.PI : 0) : Math.atan2(direction.x, direction.z);
@@ -562,14 +690,14 @@ export class Match {
     this.lastTouch = team;
     this.lastTouchPlayer = taker.id;
     this.ball = { x: spot.x, z: spot.z, y: type === 'throwIn' ? 1.95 : .15 };
-    this.setPiece = { type, team, player: taker.id, elapsed: 0, duration: .8, target: target.id, shoot,
+    this.setPiece = { type, team, player: taker.id, elapsed: 0, duration: .8, target: target.id, shoot, plan, spots,
       spot: { ...spot }, direction, phase: type === 'throwIn' ? 'throw' : 'retreat',
       back: { x: spot.x - direction.x * (type === 'goalKick' ? 3 : 2.5),
         z: spot.z - direction.z * (type === 'goalKick' ? 3 : 2.5) } };
     if (type === 'throwIn') this.animateAction(taker, 'throw', .8);
-    const clearance = type === 'throwIn' ? 2 : 9.15;
-    for (const p of this.players) {
-      if (p.team === team || distance(p, taker) >= clearance) continue;
+    const clearance = type === 'throwIn' ? 2 : 9.15, guard = this.players[(1 - team) * 11];
+    for (const p of this.onPitch) {
+      if (p.team === team || p === guard || distance(p, taker) >= clearance) continue;
       const dx = p.x - taker.x, dz = p.z - taker.z, gap = Math.hypot(dx, dz);
       p.x = clamp(taker.x + (gap > .01 ? dx / gap : -this.direction(team)) * clearance, -50, 50);
       p.z = clamp(taker.z + (gap > .01 ? dz / gap : 0) * clearance, -32, 32);
@@ -580,13 +708,14 @@ export class Match {
     const piece = this.setPiece;
     const p = this.players[piece.player];
     piece.elapsed += dt;
-    for (const q of this.players) {
+    for (const q of this.onPitch) {
       if (q === p) continue;
       idleTick(q, dt);
       if (isDown(q)) continue;
-      this.standDown(q, dt);
+      const place = piece.spots?.get(q.id);
+      if (place) this.takePosition(q, place, piece.spot, dt);
+      else { this.standDown(q, dt); this.turnTo(q, piece.spot, dt, 3); }
       q.animTime -= dt;
-      this.turnTo(q, piece.spot, dt, 3);
       q.ready = Math.max(q.ready || 0, clamp(1 - distance(q, piece.spot) / 26, 0, .8));
     }
     p.actionTime = Math.max(0, piece.duration - piece.elapsed);
@@ -603,7 +732,7 @@ export class Match {
       p.strideDirection = 1;
       if (piece.phase === 'set') {
         p.speed = p.running = 0;
-        if (piece.elapsed >= .3) { piece.phase = 'runup'; piece.elapsed = 0; }
+        if (piece.elapsed >= (piece.type === 'penalty' ? 1.4 : piece.plan === 'pass' ? .3 : .8)) { piece.phase = 'runup'; piece.elapsed = 0; }
         return;
       }
       const plant = { x: piece.spot.x - piece.direction.x * .3, z: piece.spot.z - piece.direction.z * .3 };
@@ -619,11 +748,17 @@ export class Match {
       this.ball.y = 1.98 + Math.sin(t * Math.PI) * .16;
     }
     if (piece.type === 'throwIn' && piece.elapsed < piece.duration) return;
-    const targets = byDistance(this.players.filter(q => q.team === p.team && q !== p && q.slot !== 0), p);
+    const targets = byDistance(this.onPitch.filter(q => q.team === p.team && q !== p && q.slot !== 0), p);
     const target = this.players[piece.target] ?? targets[0];
-    const shot = piece.type === 'freeKick' && 52.5 - p.x * this.direction(p.team) < 30 && Math.abs(p.z) < 22;
     this.setPiece = null;
-    this.kick(shot ? null : target, shot);
+    const cross = piece.plan === 'cross' && this.planCross(p, true);
+    if (piece.type === 'penalty') this.takePenalty(p);
+    else if (piece.shoot) {
+      // Up over the wall and down again.
+      const dir = this.direction(p.team), range = Math.hypot(GOAL_LINE - p.x * dir, p.z);
+      this.kick(null, true, false, 18, { x: dir * 54, z: (this.random() - .5) * 8.4, peak: 2.5 + range * .035 + this.random() * .8, speed: 24 });
+    } else this.kick(cross ? cross.target : target, false, false, 18, cross || null);
+    if (piece.type !== 'freeKick') this.offside = null;
     if (piece.type === 'throwIn') {
       const side = Math.sign(p.z);
       this.flight.tx = clamp(p.x + clamp(target.x - p.x, -4.5, 4.5), -50, 50);
@@ -635,13 +770,51 @@ export class Match {
       this.flight.speculative = false;
       this.flight.throwIn = true;
     }
-    if (piece.type === 'corner') { this.flight.peak = Math.max(3.5, this.flight.peak); this.flight.lofted = true; }
     if (piece.type === 'throwIn') { this.animateAction(p, 'throw', .8); p.actionTime = .16; } // follow through
     p.decisionIn = 0;
     p.strideDirection = 1;
   }
 
+  takePenalty(p) {
+    const dir = this.direction(p.team), side = this.random() < .5 ? -1 : 1, keeper = this.players[(1 - p.team) * 11];
+    const z = side * (1.3 + this.random() * 2.35), peak = .4 + this.random() * 3.4;
+    this.kick(null, true, false, 18, { x: dir * 54, z, peak, speed: 26 });
+    // The keeper has to guess, and is right a little more often than not.
+    const f = this.flight, t = (keeper.x - f.x) / (f.tx - f.x), at = f.z + (f.tz - f.z) * t;
+    const reads = this.random() < .58 ? 1 : -1;
+    const across = -(at * reads - keeper.z) * Math.sin(keeper.angle);
+    startDive(keeper, across, .15 + 4 * peak * t * (1 - t), t * f.duration + .04);
+  }
+
+  // Find someone in the box and a ball that suits: pulled back low from the
+  // goal line, or hung up for a header. `dead` is a corner or free kick.
+  planCross(p, dead = false) {
+    const dir = this.direction(p.team), side = Math.sign(p.z) || 1, goalDistance = GOAL_LINE - p.x * dir;
+    const inside = this.onPitch.filter(q => q.team === p.team && q !== p && q.slot !== 0 && q.x * dir > 34 && Math.abs(q.z) < 13
+      && distance(p, q) > 7 && (dead || !isOffside(this, q)));
+    if (!inside.length) return null;
+    const pick = list => list[Math.floor(this.random() * list.length * .999)];
+    const back = inside.filter(q => q.x * dir < p.x * dir - 2);
+    if (!dead && goalDistance < 11 && back.length && this.random() < .6) {
+      const target = pick(back);
+      return { target, x: target.x + (target.vx || 0) * .5, z: target.z + (target.vz || 0) * .5, peak: .35, speed: 21, cross: true };
+    }
+    const target = pick(inside);
+    const x = clamp(target.x * dir + 1.8, 40, 47.5), z = clamp(target.z + (this.random() - .5) * 2.4, -9, 9);
+    return { target, x: x * dir, z, peak: 3 + this.random() * 1.4, speed: dead ? 19 : 18, cross: true };
+  }
+
   chooseIntent(p, controlling, nearest) {
+    const intent = this.chooseRole(p, controlling, nearest);
+    // Attackers watch the last defender, not always closely enough.
+    if (p.team === controlling && p !== this.owner && p.slot !== 0 && !['receive', 'recover'].includes(intent.role)) {
+      const dir = this.direction(p.team), line = offsideLine(this, p.team) - .7 + (this.random() < (intent.role === 'run' ? .5 : .2) ? 2.8 : 0);
+      if (intent.x * dir > line) intent.x = line * dir;
+    }
+    return intent;
+  }
+
+  chooseRole(p, controlling, nearest) {
     const dir = this.direction(p.team);
     const s = this.settings[p.team];
     const f = formations[s.formation][p.slot];
@@ -659,14 +832,25 @@ export class Match {
       return { x: -49 * dir, z: clamp(ball.z * .25, -5, 5), role: 'keeper' };
     }
     if (p === this.owner) {
-      const opponent = byDistance(this.players.filter(q => q.team !== p.team), p)[0];
+      const opponent = byDistance(this.onPitch.filter(q => q.team !== p.team), p)[0];
       // Turn into space instead of dribbling straight through a defender.
       const evade = distance(opponent, p) < 6
         ? (p.z >= opponent.z ? 1 : -1) * 4 : 0;
+      // Out wide, run at the line; near it, cut in.
+      if (Math.abs(p.z) > 13 && p.x * dir > 4) {
+        const side = Math.sign(p.z), deep = p.x * dir > 45.5;
+        return { x: p.x + dir * (deep ? 1 : 10), z: deep ? p.z - side * 6 : side * clamp(Math.abs(p.z) + 1, 0, 28) + evade * .5, role: 'carry' };
+      }
       return { x: p.x + dir * 10, z: p.z * .94 + evade, role: 'carry' };
     }
     const rank = nearest[p.team].indexOf(p);
     const pressCount = s.tactic === 'press' ? 3 : 1;
+    // Near goal a second and third man get between the ball and the posts.
+    if (!attacking && ball.x * dir < -20 && (rank === pressCount || rank === pressCount + 1)) {
+      const gx = -GOAL_LINE * dir - ball.x, gz = -ball.z, far = Math.hypot(gx, gz) || 1;
+      const back = Math.min(far * .6, rank === pressCount ? 3 : 6), side = rank === pressCount ? .4 : -.7;
+      return { x: ball.x + gx / far * back - gz / far * side, z: ball.z + gz / far * back + gx / far * side, role: 'cover' };
+    }
     if (!attacking && rank >= 0 && rank < pressCount) {
       // The second presser covers the passing lane rather than piling onto the ball.
       return {
@@ -674,6 +858,12 @@ export class Match {
         z: ball.z + (rank === 0 ? 0 : rank === 1 ? 3.5 : -3.5),
         role: rank === 0 ? 'press' : 'cover',
       };
+    }
+    // With the ball out wide the box fills up: near post, far post, the spot.
+    if (attacking && ball.x * dir > 24 && Math.abs(ball.z) > 11 && p.slot >= 6) {
+      const side = Math.sign(ball.z), far = f[1] * dir * side < 0;
+      const [out, z] = p.slot >= 8 ? (Math.abs(f[1]) < 6 ? [6.5, 1.8] : far ? [6, -5] : [9.5, 3]) : p.slot === 6 ? [12, -1] : [15, far ? -6 : 7];
+      return { x: (GOAL_LINE - out) * dir, z: z * side + Math.sin(this.time / 40 + p.id * 2) * 1.2, role: 'box' };
     }
     if (attacking && rank >= 0 && rank < 2) {
       const side = p.z < ball.z ? -1 : 1;
@@ -689,7 +879,7 @@ export class Match {
     let z = f[1] * dir;
     let role = 'hold';
     if (!attacking && p.slot <= 8) {
-      const threat = byDistance(this.players.filter(q => q.team !== p.team && q.slot !== 0), { x, z })[0];
+      const threat = byDistance(this.onPitch.filter(q => q.team !== p.team && q.slot !== 0), { x, z })[0];
       if (distance(threat, { x, z }) < 18 && threat.x * dir < 22) {
         x = threat.x - dir * (3 + p.personality * 2);
         z = threat.z + (z - threat.z) * .25;
@@ -709,10 +899,10 @@ export class Match {
   }
 
   movePlayers(dt, controlling) {
-    const nearest = [0, 1].map(team => byDistance(this.players
+    const nearest = [0, 1].map(team => byDistance(this.onPitch
       .filter(p => p.team === team && p.slot !== 0 && p !== this.owner), this.ball));
     // Compute velocities from the same snapshot so array order gives no player an advantage.
-    const velocities = this.players.map(p => {
+    const velocities = this.onPitch.map(p => {
       p.decisionIn -= dt;
       if (p.actionTime > 0) {
         p.actionTime = Math.max(0, p.actionTime - dt);
@@ -755,7 +945,7 @@ export class Match {
       let speed = (p.slot === 0 ? 4 : p === this.owner ? this.dribblePace(p) : 5.2) * p.pace;
       if (p.intent.role === 'hold' || p.intent.role === 'mark') speed *= dist > 12 ? .85 : dist > 4 ? .65 : .4;
       // Long recovery runs and chases open up into a sprint.
-      else if (p !== this.owner && p.slot !== 0 && dist > 9) speed *= 1.14;
+      else if (p !== this.owner && p.slot !== 0 && (dist > 9 || p.intent.role === 'box')) speed *= 1.14;
       if (this.settings[p.team].tactic === 'press' && p.intent.role === 'press') speed += .6;
       if (participating) speed = .75;
       // A trap is taken in stride: it only takes the edge off the run.
@@ -771,7 +961,7 @@ export class Match {
       const arrival = p.intent.role === 'receive' ? clamp((dist - .2) / 1.1, 0, 1) : clamp((dist - .55) / 2, 0, 1);
       let vx = dist > .01 ? dx / dist * speed * arrival : 0;
       let vz = dist > .01 ? dz / dist * speed * arrival : 0;
-      for (const q of this.players) {
+      for (const q of this.onPitch) {
         if (q === p) continue;
         const gap = distance(p, q);
         const radius = q.team === p.team ? 2.2 : 1.2;
@@ -793,7 +983,7 @@ export class Match {
       }
       return { vx, vz };
     });
-    this.players.forEach((p, i) => {
+    this.onPitch.forEach((p, i) => {
       p.animTime = (p.animTime || 0) + dt;
       if (p.dive) return;
       // Exploding out of a feint or into a header bites harder than jogging into place.
@@ -883,7 +1073,7 @@ export class Match {
     if (p.burst > 0) { p.dribbleMode = 'sprint'; return 6.3; }
     const ahead = { x: p.x + Math.sin(p.angle) * 4.5, z: p.z + Math.cos(p.angle) * 4.5 };
     let nearest = Infinity, blocking = Infinity;
-    for (const q of this.players) {
+    for (const q of this.onPitch) {
       if (q.team === p.team || isDown(q)) continue;
       nearest = Math.min(nearest, distance(p, q));
       blocking = Math.min(blocking, distance(ahead, q));
@@ -985,18 +1175,22 @@ export class Match {
     this.ball.y = .15;
     if (progress < 1 && distance(attacker, defender) < 3) return;
     const fromBehind = (defender.x - attacker.x) * this.direction(attacker.team) < -.3;
-    const foulRisk = (fromBehind ? .2 : .06) + (sliding ? .05 : 0) + (this.settings[defender.team].tactic === 'press' ? .06 : 0);
+    const foulRisk = (inBox(attacker.x, attacker.z, this.direction(attacker.team)) ? .5 : 1) * ((fromBehind ? .2 : .06) + (sliding ? .05 : 0) + (this.settings[defender.team].tactic === 'press' ? .06 : 0));
     if (distance(attacker, defender) < 2.5 && this.random() < foulRisk) {
       this.fouls[defender.team]++;
-      this.stopForRestart('freeKick', attacker.team, 3.5, { x: attacker.x, z: attacker.z });
+      const dir = this.direction(attacker.team), penalty = inBox(attacker.x, attacker.z, dir);
+      const card = cardFor(this, { fromBehind, sliding, promising: attacker.x * dir > 25 });
+      this.stopForRestart(penalty ? 'penalty' : 'freeKick', attacker.team, penalty ? 5.6 : card ? 5.2 : 3.5,
+        penalty ? { x: SPOT * dir, z: 0 } : { x: clamp(attacker.x, -50, 50), z: attacker.z },
+        { call: penalty ? 'penalty' : 'foul', focus: defender.id, card: card && { type: card, player: defender.id }, at: { x: attacker.x, z: attacker.z } });
       // Clipped from behind or slid through: over the front. Otherwise barged sideways.
       const across = (attacker.x - defender.x) * Math.cos(attacker.angle) - (attacker.z - defender.z) * Math.sin(attacker.angle);
       Object.assign(attacker, { vx: attacker.coastX, vz: attacker.coastZ, coastX: 0, coastZ: 0 });
       startFall(attacker, sliding || fromBehind ? 0 : 1, across >= 0 ? 1 : -1);
       this.gesture(defender, 'appeal', 2.6);
-      const mates = byDistance(this.players.filter(q => q.team === attacker.team && q !== attacker && q.slot !== 0), attacker);
+      const mates = byDistance(this.onPitch.filter(q => q.team === attacker.team && q !== attacker && q.slot !== 0), attacker);
       if (distance(mates[0], attacker) < 22) this.gesture(mates[0], 'protest', 2);
-      this.onEvent('FOUL', '接触によるファウル · フリーキック');
+      this.onEvent(penalty ? 'PENALTY' : 'FOUL', penalty ? 'エリア内のファウル · ペナルティキック' : '接触によるファウル · フリーキック');
       return;
     }
     const front = (defender.x - attacker.x) * this.direction(attacker.team) > 0;
@@ -1025,6 +1219,7 @@ export class Match {
       return;
     }
     this.owner = won ? defender : attacker;
+    if (won) this.offside = this.tainted = null;
     this.lastTouch = this.owner.team;
     this.lastTouchPlayer = this.owner.id;
     this.duels[this.owner.team]++;
@@ -1044,33 +1239,47 @@ export class Match {
     this.updateDribble(p, dt);
     if (this.strike) {
       if (this.strike.player !== p.id) this.strike = null;
-      else if ((this.strike.time -= dt) <= 0) this.kick(this.strike.target, this.strike.shot);
+      else if ((this.strike.time -= dt) <= 0) this.kick(this.strike.target, this.strike.shot, false, 18, this.strike.plan);
       return;
     }
-    const defender = byDistance(this.players.filter(q => q.team !== p.team && q.slot !== 0 && q.tackleCooldown <= 0 && distance(q, p) < 1.9), p)[0];
+    const defender = byDistance(this.onPitch.filter(q => q.team !== p.team && q.slot !== 0 && q.tackleCooldown <= 0 && distance(q, p) < 1.9), p)[0];
     if (p.slot !== 0 && defender && this.cooldown <= 0 && this.random() < dt * 3.5) {
       this.startDuel(defender);
       return;
     }
     if (p.slot !== 0 && p.speed > 1.6 && p.feintCooldown <= 0 && !p.burst && this.cooldown < .5) {
-      const opponent = byDistance(this.players.filter(q => q.team !== p.team && q.slot !== 0 && !isDown(q)), p)[0];
+      const opponent = byDistance(this.onPitch.filter(q => q.team !== p.team && q.slot !== 0 && !isDown(q)), p)[0];
       const gap = distance(opponent, p);
       const facing = ((opponent.x - p.x) * Math.sin(p.angle) + (opponent.z - p.z) * Math.cos(p.angle)) / gap;
       if (gap > 1.5 && gap < 3.6 && facing > .35 && this.random() < dt * 3) { this.startFeint(opponent); return; }
     }
     if (this.cooldown > 0) return;
     const goalDistance = 52.5 - p.x * dir;
-    if (p.slot !== 0 && goalDistance < 23 && Math.abs(p.z) < 23 && this.random() < dt * 2) {
+    const pressed = this.onPitch.some(q => q.team !== p.team && distance(p, q) < 3);
+    if (p.slot !== 0 && goalDistance < 26 && Math.abs(p.z) > 11 && this.random() < dt * (goalDistance < 8 ? 5 : pressed ? 2.2 : 1.2)) {
+      const plan = this.planCross(p);
+      if (plan) { this.prepareKick(plan.target, false, plan); return; }
+    }
+    if (p.slot !== 0 && goalDistance < 23 && Math.abs(p.z) < (goalDistance < 9 ? 9 : 14) && this.random() < dt * 1.7) {
       this.prepareKick(null, true);
+      return;
+    }
+    // Under pressure at the back: get rid of it, over the line if need be.
+    if (p.slot !== 0 && p.x * dir < -27 && pressed && this.random() < dt * 1.6) {
+      const side = Math.sign(p.z) || 1, behind = p.x * dir < -42 && Math.abs(p.z) > 5 && this.random() < .55;
+      const x = behind ? -55 * dir : clamp(p.x + dir * (18 + this.random() * 22), -46, 46), z = behind ? p.z + side * 5 : side * (22 + this.random() * 20);
+      const target = byDistance(this.onPitch.filter(q => q.team === p.team && q !== p && q.slot !== 0), { x, z })[0];
+      this.prepareKick(target, false, { x, z, peak: behind ? .8 : 4 + this.random() * 3, speed: behind ? 13 : 19 });
       return;
     }
     const tactic = this.settings[p.team].tactic;
     const rate = tactic === 'possession' ? 1.2 : tactic === 'counter' ? .38 : .65;
     if (this.random() >= dt * rate && Math.abs(p.z) <= 30 && goalDistance >= 4) return;
-    const candidates = this.players
-      .filter(q => q.team === p.team && q !== p && q.slot !== 0 && distance(q, p) > 5 && distance(q, p) < 38)
+    const candidates = this.onPitch
+      .filter(q => q.team === p.team && q !== p && q.slot !== 0 && distance(q, p) > 5 && distance(q, p) < 38
+        && !(isOffside(this, q, .5) && this.random() < .6))
       .map(q => {
-        const space = Math.min(...this.players.filter(o => o.team !== p.team).map(o => distance(o, q)));
+        const space = Math.min(...this.onPitch.filter(o => o.team !== p.team).map(o => distance(o, q)));
         return { q, score: space * .7 + (q.x - p.x) * dir * .6 + this.random() * 9 };
       })
       .sort((a, b) => b.score - a.score);
@@ -1078,9 +1287,9 @@ export class Match {
   }
 
   // Swing the leg back and strike on the next touch of the ball.
-  prepareKick(target, shot = false) {
+  prepareKick(target, shot = false, plan = null) {
     const p = this.owner, d = this.dribble;
-    const aim = shot ? { x: 54 * this.direction(p.team), z: 0 } : target;
+    const aim = shot ? { x: 54 * this.direction(p.team), z: 0 } : plan ?? target;
     const angle = Math.atan2(aim.x - p.x, aim.z - p.z);
     // Shaping to play it sideways or back takes longer than a ball in stride.
     const turn = Math.max(0, Math.abs(angleDelta(angle, p.angle)) - .5) * .10;
@@ -1090,7 +1299,7 @@ export class Match {
     p.touchSide = p.profile?.foot === '左' ? -1 : 1;
     if (d) d.side = p.touchSide;
     this.animateAction(p, 'windup', time);
-    this.strike = { player: p.id, target, shot, time, angle, slow: turn > .06 };
+    this.strike = { player: p.id, target, shot, plan, time, angle, slow: turn > .06 };
   }
 
   // The ball is only driven at the moments a boot meets it. In between it
@@ -1156,8 +1365,8 @@ export class Match {
     if (p.action === 'catch' || this.cooldown > 0) return;
     if (this.random() >= dt * 1.4) return;
     const dir = this.direction(p.team);
-    const mates = this.players.filter(q => q.team === p.team && q !== p && distance(p, q) > 8);
-    const free = mates.map(q => ({ q, space: Math.min(...this.players.filter(o => o.team !== p.team).map(o => distance(o, q))) - distance(p, q) * .12 }))
+    const mates = this.onPitch.filter(q => q.team === p.team && q !== p && distance(p, q) > 8);
+    const free = mates.map(q => ({ q, space: Math.min(...this.onPitch.filter(o => o.team !== p.team).map(o => distance(o, q))) - distance(p, q) * .12 }))
       .sort((a, b) => b.space - a.space)[0].q;
     if (distance(free, p) < 30 && this.random() < .7) {
       p.throwTo = free;
@@ -1177,7 +1386,7 @@ export class Match {
 
   tryAerialContact(f, progress) {
     if (progress < .52 || this.ball.y < .85 || this.ball.y > 2.8) return false;
-    const candidates = byDistance(this.players.filter(p => p.id !== f.passer && p.slot !== 0
+    const candidates = byDistance(this.onPitch.filter(p => p.id !== f.passer && p.slot !== 0
       && (p.team !== f.from || p.id === f.target) && !isDown(p) && distance(p, this.ball) < (this.ball.y > 1.65 ? 1 : 1.3)), this.ball);
     const p = candidates[0];
     if (!p) return false;
@@ -1188,6 +1397,7 @@ export class Match {
     if (heading && (f.settle && p.id === f.target || p.leap && p.jumpPhase < 1.3)) return false;
     const incomingSpeed = f.header ? Math.hypot(f.vx, f.vz)
       : Math.hypot(f.tx - f.x, f.tz - f.z) / Math.max(f.duration || 1, .1);
+    if (this.judgeTouch(p)) return true;
     const teamPass = p.team === f.from && !f.shot;
     this.flight = null;
     this.owner = p;
@@ -1200,10 +1410,17 @@ export class Match {
       const dir = this.direction(p.team);
       p.angle += clamp(angleDelta(Math.atan2(dir, 0), p.angle), -.9, .9);
       const goalDistance = 52.5 - p.x * dir;
-      if (goalDistance < 24 && Math.abs(p.z) < 22) {
+      if (goalDistance < 15 && Math.abs(p.z) < 12) {
         this.kick(null, true, true, incomingSpeed);
+      } else if (p.x * dir < -34 && !teamPass) {
+        // Headed clear: high and wide, or behind if there is nothing better.
+        const behind = p.x * dir < -43 && this.random() < .6, side = Math.sign(p.z) || (this.random() < .5 ? -1 : 1);
+        const x = behind ? -54 * dir : p.x + dir * 12, z = behind ? side * 9 : p.z + side * (2 + this.random() * 9);
+        const target = byDistance(this.onPitch.filter(q => q.team === p.team && q !== p && q.slot !== 0), { x, z })[0];
+        this.kick(target, false, true, incomingSpeed, { x, z, peak: .15, speed: behind ? 8 : 9 + this.random() * 4, vy: 2.5 + this.random() * 2 });
+        this.onEvent('HEADER', 'ヘディングでクリア');
       } else {
-        const target = this.players.filter(q => q.team === p.team && q !== p && q.slot !== 0
+        const target = this.onPitch.filter(q => q.team === p.team && q !== p && q.slot !== 0
           && distance(p, q) > 2 && distance(p, q) < 14)
           .sort((a, b) => (b.x - a.x) * dir - (distance(p, b) - distance(p, a)) * .35)[0];
         if (target) {
@@ -1218,12 +1435,13 @@ export class Match {
   }
 
   startControl(p, action, incoming = this.loose) {
+    if (this.judgeTouch(p)) { return; }
     this.owner = p;
     this.lastTouch = p.team;
     this.lastTouchPlayer = p.id;
     this.loose = this.dribble = this.feint = this.strike = null;
     p.touchIn = null;
-    const pressure = this.players.some(q => q.team !== p.team && distance(p, q) < 3.5);
+    const pressure = this.onPitch.some(q => q.team !== p.team && distance(p, q) < 3.5);
     const errorRate = (action === 'chest' ? .15 : action === 'cushion' || action === 'thigh' ? .12 : .055) + (pressure ? .13 : 0);
     this.control = { player: p.id, elapsed: 0, duration: action === 'chest' ? .64 : action === 'thigh' ? .54 : .42,
       pace: Math.max(.9, p.speed * (action === 'chest' ? .6 : action === 'thigh' ? .7 : pressure ? .7 : .85)), height: this.ball.y,
@@ -1308,14 +1526,37 @@ export class Match {
       }else{
         // At full stretch both gloves lead the way: push it on in the direction of the dive.
         const outward=p.dive?p.diveSide*6.2:reach.side*5;
-        this.releaseLoose(this.direction(p.team)*(p.dive?2.4:3.8)+Math.cos(p.angle)*outward,
-          -Math.sin(p.angle)*outward,1.3,p.team);
+        const wide=-Math.sin(p.angle)*outward;
+        // Anything heading away from the middle is turned behind for a corner.
+        const round=Math.abs(b.z)>.8 && wide*b.z>0;
+        this.releaseLoose(round?-this.direction(p.team)*1.9:this.direction(p.team)*(p.dive?2.4:3.8)+Math.cos(p.angle)*outward,
+          round?Math.sign(b.z)*Math.max(9,Math.abs(wide)):wide,1.3,p.team);
         this.animateAction(p,'parry',.56);
       }
       // The denied shooter reacts while play goes on around them.
       const shooter=this.players[f.passer];
       if(p.action==='catch' && shooter && !isDown(shooter))this.gesture(shooter,'handsOnHead',1.1);
       this.onEvent('SAVED',p.action==='catch'?'両手でキャッチ':'片手で外へ弾いた');
+      return true;
+    }
+    return false;
+  }
+
+  // Bodies thrown in the way: the ball flies on, slower and somewhere else.
+  tryBlock(f, t) {
+    if (t < .03 || this.ball.y > 2.05) return false;
+    f.passed ??= new Set();
+    for (const p of this.onPitch) {
+      if (p.team === f.from || p.slot === 0 || isDown(p) || f.passed.has(p.id)) continue;
+      const gap = distance(p, this.ball);
+      if (gap > 1.05) continue;
+      f.passed.add(p.id);
+      if (gap > .45 && this.random() < (this.ball.y > 1.2 ? .65 : .25)) continue;
+      const vx = f.vx ?? (f.tx - f.x) / f.duration, vz = f.vz ?? (f.tz - f.z) / f.duration, pace = Math.hypot(vx, vz) || 1;
+      const keep = .3 + this.random() * .34, off = (this.random() < .5 ? -1 : 1) * (4 + this.random() * 7);
+      this.releaseLoose(vx * keep - vz / pace * off, vz * keep + vx / pace * off, 1 + this.random() * 3.4, p.team);
+      this.animateAction(p, 'stumble', .45);
+      this.onEvent('BLOCKED', 'ディフェンダーがブロック');
       return true;
     }
     return false;
@@ -1341,22 +1582,23 @@ export class Match {
     if(f.shot && t>.10 && this.tryGloveContact(f,previous))return;
     if (this.checkBoundary()) return;
     if (this.tryAerialContact(f, t)) return;
-    const interceptor = this.players.find(p => p.team !== f.from && !isDown(p) && !(p.slot===0 && f.shot)
+    if (f.shot && this.tryBlock(f, t)) return;
+    const interceptor = this.onPitch.find(p => p.team !== f.from && !isDown(p) && !f.shot
       && distance(p, this.ball) < (p.slot === 0 ? 2.2 : 1.1)
       && this.ball.y < (p.slot === 0 ? 2.4 : .85) && t > .12);
     if (interceptor) {
+      this.offside = this.tainted = null;
       this.owner = interceptor;
       this.lastTouch = interceptor.team;
       this.lastTouchPlayer = interceptor.id;
       this.flight = null;
       this.cooldown = .55;
       if(interceptor.slot===0){interceptor.saveX=this.ball.x;interceptor.saveY=this.ball.y;interceptor.saveZ=this.ball.z;this.animateAction(interceptor,'catch',.85);interceptor.holding=true;interceptor.keeperReach=1;this.cooldown=1}
-      if (f.shot) this.onEvent('BLOCKED','ディフェンダーがブロック');
       return;
     }
     if (t < 1) return;
     this.flight = null;
-    const receiver = byDistance(this.players.filter(p => !(f.shot && p.slot===0) && !isDown(p) && distance(p, this.ball) < 1.25), this.ball)[0];
+    const receiver = byDistance(this.onPitch.filter(p => !(f.shot && p.slot===0) && !isDown(p) && distance(p, this.ball) < 1.25), this.ball)[0];
     if (receiver) {
       if (!f.shot && receiver.team === f.from) this.passes[f.from]++;
       this.startControl(receiver, 'foot', f);

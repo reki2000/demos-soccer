@@ -31,7 +31,9 @@ test('full matches finish with finite positions, passes, shots, and one halftime
     assert.equal(events.filter(e => e === 'FULL TIME').length, 1);
     for (const p of m.players) {
       assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z));
-      assert.ok(Math.abs(p.x) <= 52.5 && Math.abs(p.z) <= 34);
+      if (p.sentOff) continue; // waiting in the tunnel
+      // A set-piece taker steps back a few metres behind the lines.
+      assert.ok(Math.abs(p.x) <= 55.5 && Math.abs(p.z) <= 37);
     }
     assert.ok(m.passes[0] + m.passes[1] > 0);
     assert.ok(m.shots[0] + m.shots[1] > 0);
@@ -96,7 +98,10 @@ test('outfield shot interception is reported as a block', () => {
   m.players[12].x = 5;
   m.players[12].z = 0;
   m.updateFlight(.1);
-  assert.equal(m.owner.id, 12);
+  assert.equal(m.flight, null);
+  assert.ok(m.loose, 'the ball flies on, deflected');
+  assert.ok(Math.hypot(m.loose.vx, m.loose.vz) > 2);
+  assert.equal(m.lastTouch, 1);
   assert.deepEqual(events, ['BLOCKED']);
 });
 
@@ -223,7 +228,7 @@ test('crossing touchline awards throw-in to opposition and releases an overhead 
   assert.equal(m.checkBoundary(), true);
   assert.equal(m.restart.type, 'throwIn');
   assert.equal(m.restart.team, 1);
-  m.update(2);
+  for (let i = 0; i < 600 && !m.setPiece; i++) m.update(1 / 60);
   assert.equal(m.owner.action, 'throw');
   assert.ok(m.ball.y > 1.8);
   m.updateSetPiece(1);
@@ -299,7 +304,7 @@ test('goal sequence focuses scorer and teammates, then returns players before ki
   m.lastTouchPlayer = 9;
   shotAtEnd(m);
   assert.equal(m.celebration.scorer, 9);
-  assert.equal(m.celebration.friends.length, 3);
+  assert.equal(m.celebration.friends.length, 6);
   const stoppedTime = m.time;
   for (let i = 0; i < 300; i++) m.update(1 / 60);
   assert.equal(m.celebration.phase, 'celebrate');

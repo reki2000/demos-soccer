@@ -43,6 +43,12 @@ export function createSidelines(teams) {
     group.add(person.model.g);
     actors.push(person);
     refs.push(Object.assign(new Official(person), { role: i }));
+    if (i === 0) {
+      // The card lives in the right hand and only shows while it is held up.
+      const card = box(person.model.arms[0].elbow, .085, .125, .006, new THREE.MeshBasicMaterial({ color: 0xffd21f, side: THREE.DoubleSide }), 0, -.395, .015);
+      card.visible = false;
+      refs[0].card = card;
+    }
     if (i > 0) {
       const flag = new THREE.Group();
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(.014, .014, .6, 5), mat(0x1c2929));
@@ -77,7 +83,7 @@ export function createSidelines(teams) {
       reserve.state.angle = Math.PI;
       reserve.model.g.name = `控え選手 ${team + 1}-${i + 1}`;
       group.add(reserve.model.g);
-      reserves.push(reserve);
+      reserves.push(Object.assign(new Official(reserve), { seat: { x: reserve.state.x, z: 41.4 }, up: 0 }));
       actors.push(reserve);
       const bib = new THREE.Mesh(new THREE.CylinderGeometry(.24, .171, .37, 8),
         mat(team === 0 ? 0xed8658 : 0x97c654));
@@ -104,7 +110,8 @@ const flagAlong = (assistant, dir, up) => pointAlong(assistant, dir, { up, shape
 function decide(sidelines, match) {
   const [referee, ...assistants] = sidelines.refs;
   const { restart, celebration, ended } = match;
-  const now = ended ? 'fulltime' : celebration ? 'goal' + celebration.phase : restart ? restart.type : match.setPiece ? 'setPiece' : 'play';
+  const now = ended ? 'fulltime' : celebration ? (celebration.overturned ? 'noGoal' : 'goal' + celebration.phase)
+    : restart ? (['offside', 'penalty'].includes(restart.call) ? restart.call : restart.call === 'review' ? 'noGoal' : restart.type) : match.setPiece ? 'setPiece' : 'play';
   const before = sidelines.phase;
   sidelines.phase = now;
   if (before === undefined || now === before) {
@@ -123,10 +130,36 @@ function decide(sidelines, match) {
     const parts = signal(o, t);
     return parts.left ? parts : { left: { ...parts.right, out: -parts.right.out } };
   } }]);
-  if (now === 'freeKick') {
+  // The card comes out once players and referee have gathered.
+  const { card } = restart ?? {}, booked = card && match.players[card.player];
+  const caution = !card ? [] : [{ seconds: 2.4, at: { x: clamp(booked.x - 1.9, -50, 50), z: booked.z + (booked.z > 0 ? -1.1 : 1.1) }, face: booked, tag: 'card',
+    signal: (o, t) => ({ right: arm(.10, Math.min(1, t * 2.4) * 2 - 1, .3 + .3 * Math.max(0, .5 - t), { shape: 'fist' }) }) }];
+  if (now === 'penalty') {
+    const spot = restart.spot, end = Math.sign(spot.x), stand = { x: spot.x - end * 4, z: 5 };
+    referee.signal([
+      whistle(1, o => pointAt(o, spot, { up: -.12 }), { at: booked ?? stand, face: spot }),
+      ...caution,
+      { seconds: 3, at: stand, face: spot, signal: o => pointAt(o, spot, { up: -.12 }) },
+    ]);
+  } else if (now === 'offside') {
+    const dir = match.direction(restart.team), helper = assistants[restart.spot.x < 0 ? 0 : 1];
+    referee.signal([whistle(1.1, { right: RAISED.palm }), { seconds: 1.4, signal: o => pointAlong(o, dir, { up: .12 }) }]);
+    // Flag straight up, then level towards the place.
+    flag(helper, 2.5, (o, t) => ({ left: t < 1.3 ? { ...arm(.05, 1, .06, { shape: 'fist' }), quick: true } : arm(.05, .03, 1, { shape: 'fist' }) }));
+  } else if (now === 'goalreview') {
+    const listen = { left: { ...arm(.35, .62, .1, { elbow: -2.1, shape: 'point' }) } };
+    // A finger to the ear, then the outline of a screen drawn in the air.
+    const screen = (o, t) => { const a = t * 3.6, out = .30 + .16 * Math.cos(a), up = .02 + .24 * Math.sin(a); const side = arm(out, up, 1, { elbow: -.35, shape: 'point' }); return { left: side, right: side }; };
+    referee.signal([{ seconds: 1.5, hold: true, face: match.ball, signal: () => listen }, { seconds: 2.2, hold: true, face: match.ball, signal: screen }]);
+  } else if (now === 'noGoal') {
+    // Both arms cross low and swing apart: no goal.
+    const wave = (o, t) => { const both = arm(.15 + .75 * Math.abs(Math.sin(t * 3)), -.35, .55, {}); return { left: both, right: both }; };
+    if (before === 'goalreview') referee.signal([whistle(.8, {}, { hold: true }), { seconds: 2, hold: true, signal: wave }]);
+  } else if (now === 'freeKick') {
     const spot = restart.spot ?? b, dir = match.direction(restart.team), stand = { x: spot.x - dir * 2.5, z: spot.z + (spot.z > 0 ? -3 : 3) };
     referee.signal([
       whistle(1, o => ({ right: arm(.12, .9, .35, { shape: 'open' }) }), { at: stand, face: spot }),
+      ...caution,
       { seconds: 2.6, at: stand, face: spot, signal: o => pointAlong(o, dir, { up: .12 }) },
       // Wall and takers are kept apart with open palms.
       { seconds: 1.8, at: stand, face: spot, signal: (o, t) => { const palm = arm(.2, .05, 1, { elbow: -.5 + .3 * Math.sin(t * 6) }); return { left: palm, right: palm }; } },
@@ -171,12 +204,17 @@ export function updateSidelines(sidelines, match, dt, playing) {
       spot = keepClear({ x: clamp(b.x - 10 * dir, -44, 44), z: clamp(b.z + (b.z > 0 ? -9 : 9), -27, 27) }, match.players, 3);
     } else if (!spot) {
       const dir = i === 1 ? -1 : 1;
-      const defence = match.players.filter(p => match.direction(p.team) === -dir)
+      const defence = match.players.filter(p => !p.sentOff && match.direction(p.team) === -dir)
         .map(p => p.x * dir).sort((a, b) => b - a);
       spot = { x: clamp(Math.max(defence[1], b.x * dir) * dir, i === 1 ? -51 : 0, i === 1 ? 0 : 51), z: i === 1 ? -35.4 : 35.4 };
     }
     official.move(spot, act?.face ?? b, step, i ? 6.6 : 6);
     official.pose(b, playing ? dt : 0);
+    if (official.card) {
+      const card = act?.tag === 'card' && match.restart?.card;
+      official.card.visible = !!card && official.time > .25;
+      if (card) official.card.material.color.setHex((card.shown || card.type) === 'red' ? 0xe02828 : 0xffd21f);
+    }
   }
   for (let i = 0; i < sidelines.staff.length; i++) {
     const { state: p, model } = sidelines.staff[i];
@@ -190,20 +228,53 @@ export function updateSidelines(sidelines, match, dt, playing) {
     model.arms[1].shoulder.rotation.x = -1.2 * gesture;
     model.arms[1].elbow.rotation.x = -.2 - .3 * gesture;
   }
-  for (const { state: p, model } of sidelines.reserves) {
-    posePlayer(model, p);
-    model.g.position.y = -.45 * model.heightScale;
-    model.torso.rotation.x = .13 + Math.sin(time * .4 + p.id) * .03;
-    model.head.rotation.y = Math.sin(time * .23 + p.id) * .2;
-    for (const leg of model.legs) {
-      leg.hip.rotation.x = -Math.PI / 2;
-      leg.knee.rotation.x = Math.PI / 2;
-      leg.ankle.rotation.x = 0;
-    }
-    for (const arm of model.arms) {
-      arm.shoulder.rotation.x = -.3;
-      arm.elbow.rotation.x = -1.05;
-    }
+  for (const reserve of sidelines.reserves) updateReserve(reserve, sidelines, match, step, time);
+}
+
+const BENCH_BOARD = 38;
+// Substitutes sit until their side scores: then they are up, over the boards
+// and into the pile if it is near enough, or bouncing on the touchline.
+function updateReserve(reserve, sidelines, match, dt, time) {
+  const { state: p, model, seat } = reserve, c = match.celebration, i = p.id % 10;
+  const joy = c?.phase === 'celebrate' && c.team === p.team && c.elapsed > .35 + i * .09;
+  let target = seat, face = match.ball;
+  if (joy) {
+    const scorer = match.players[c.scorer], far = Math.hypot(c.target.x - seat.x, c.target.z - seat.z);
+    const angle = i * .9 + .4;
+    target = far < 42 ? { x: scorer.x + Math.sin(angle) * (1.9 + i % 2 * .5), z: scorer.z + Math.cos(angle) * (1.9 + i % 2 * .5) }
+      : { x: seat.x, z: 35.6 + i % 2 * .7 };
+    face = scorer;
+  }
+  const away = Math.hypot(p.x - seat.x, p.z - seat.z);
+  const seated = !joy && away < .45;
+  reserve.up = clamp(reserve.up + dt * (seated ? -2.2 : 3), 0, 1);
+  if (reserve.up === 0) { p.x = seat.x; p.z = seat.z; p.speed = p.running = 0; p.vx = p.vz = 0; p.angle = Math.PI; }
+  else if (reserve.up > .8 || !seated) reserve.move(target, face, dt, joy ? 7.4 : 3.6);
+  // Vault the advertising board on the way out and back.
+  const over = Math.max(0, 1 - ((p.z - BENCH_BOARD) / 1.1) ** 2);
+  const there = joy && Math.hypot(target.x - p.x, target.z - p.z) < 1.4;
+  const hop = there && !over ? Math.max(0, Math.sin(time * 7.5 + i * 1.3)) * .26 : 0;
+  p.jump = 1.0 * over + hop;
+  p.jumpPhase = over > .05 ? 1.5 : 0;
+  const emote = joy && reserve.up > .8 ? (there && i % 3 === 0 ? 'hug' : i % 2 ? 'cheer' : 'fists') : null;
+  if (emote !== p.emote) { p.emote = emote; p.emoteTime = 0; }
+  p.emoteTime += dt;
+  p.animTime = time;
+  posePlayer(model, p);
+  const sit = 1 - reserve.up;
+  if (!sit) return;
+  const settle = (joint, axis, value) => { joint.rotation[axis] += (value - joint.rotation[axis]) * sit; };
+  model.g.position.y += (-.45 * model.heightScale - model.g.position.y) * sit;
+  settle(model.torso, 'x', .13 + Math.sin(time * .4 + p.id) * .03);
+  settle(model.head, 'y', Math.sin(time * .23 + p.id) * .2);
+  for (const leg of model.legs) {
+    settle(leg.hip, 'x', -Math.PI / 2);
+    settle(leg.knee, 'x', Math.PI / 2);
+    settle(leg.ankle, 'x', 0);
+  }
+  for (const arm of model.arms) {
+    settle(arm.shoulder, 'x', -.3);
+    settle(arm.elbow, 'x', -1.05);
   }
 }
 
