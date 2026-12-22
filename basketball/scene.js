@@ -1,21 +1,22 @@
-import { angleDelta, damp } from '../src/math.js';
-import {aimLimb} from '../src/limb-ik.js';
+import { damp } from '../src/math.js';
 import {arenaSeats} from './stands.js';
 import {createCrowd, animateCrowd} from '../src/crowd.js';
+import {Adverts, ROAR_ROW} from '../src/adverts.js';
+import {ScoreScreen} from '../src/score-screen.js';
+import {formatClock} from '../src/view-controls.js';
+import {updateHands} from '../src/hands.js';
+import {createArena} from './arena.js';
 import * as THREE from 'three';
 import {addMesh as mesh, setCameraMode, initView, placeHalo, frameCamera, disposeObject} from '../src/scene-kit.js';
 import {createBasketball, createHoopNet} from './equipment.js';
 import { COURT } from './simulation.js';
-import { guardPose } from './guard-pose.js';
-import {defenseAnimationState, guardShuffle} from './defensive-motion.js';
 import {shadowAppearance} from './shadows.js';
-import { runningLegPose } from './leg-gait.js';
-import {jumpHeight,runningBodyPose} from './athletic-motion.js';
+import {createAthlete} from './athlete.js';
+import {poseAthlete} from './athlete-pose.js';
+import {advanceActions} from './athletic-motion.js';
 import {makeSidelines} from './sideline.js';
 import {paintLines} from '../src/pitch-markings.js';
-import {buildImportedHead, faceFor, SQUAD_FACE_POOLS, HAIRSTYLES} from '../src/face.js';
 import {lcg} from '../src/seeded.js';
-import {BALL_RADIUS,PASS_GATHER,PASS_CATCH,SHOT_GATHER,blend as ease} from './ball-motion.js';
 
 const material = (color, roughness = .8) => new THREE.MeshStandardMaterial({color, roughness, flatShading: true});
 function cuboid(parent, dimensions, color, position) {
@@ -50,141 +51,6 @@ function woodTexture() {
   texture.anisotropy = 8;
   return texture;
 }
-const hairColorsB = [0x1b2026, 0x3b2d22, 0x775139, 0x9b7449, 0x7a2e1d]; // athletes are in their 20s-30s: no grey hair
-// Face types (eye/brow shapes, iris, nose/lips, skin) and hairstyles come
-// from the shared face.js system, same as the soccer squads.
-function createAthlete(player, team) {
-  const group = new THREE.Group();
-  // The torso pivots at the hips (y .99), not at the floor: leaning forward
-  // while running now rotates the upper body around the waist, so the
-  // torso, pelvis and legs stay connected instead of shearing apart.
-  const torso = new THREE.Group();
-  torso.position.y = .99;
-  const main = material(team.color);
-  const trim = material(team.trim);
-  const faceSeed = [...(team.id ?? 'tokyo')].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) + player.id * 31 + player.slot * 7;
-  const face = faceFor(SQUAD_FACE_POOLS[team.id] ?? SQUAD_FACE_POOLS.tokyo, faceSeed);
-  const skin = material(face.skin);
-  const hairColor = hairColorsB[(player.id * 5 + 2) % hairColorsB.length];
-  skin.flatShading = main.flatShading = false;
-  const shoe = material(player.slot % 2 ? 0xf3f0e6 : 0x27394b);
-  group.add(torso);
-  const legRatio=.97+.016*player.slot;
-  const hipRise=.93*(legRatio-1);
-  const frame=.94+player.slot*.032;
-  torso.scale.set(frame,1-hipRise,1+(frame-1)*.7);
-  // A pelvis mass bridges waist and thighs at the hip line.
-  mesh(group, new THREE.SphereGeometry(.16, 10, 8), trim, 0, .985+hipRise, 0).scale.set(1.15, .62, .85);
-  // Slim athletic torso: narrower waist, still wider left/right than
-  // front/back, like a jersey on a lean frame. (Y values are hip-relative.)
-  mesh(torso,new THREE.LatheGeometry([
-    [.158,.06], [.167,.09], [.154,.20], [.178,.36], [.197,.48],
-    [.184,.53], [.125,.58], [.079,.60]
-  ].map(([radius,y])=>new THREE.Vector2(radius,y)),16),main,0,0,0)
-    .scale.set(1.12,1,.84);
-  mesh(torso,new THREE.CylinderGeometry(.168,.158,.16,8),trim,0,.02,0)
-    .scale.set(1.08,1,.84);
-  // Jersey detailing: chest stripe and neckline in the trim colour.
-  mesh(torso,new THREE.CylinderGeometry(.184,.178,.05,8),trim,0,.45,0)
-    .scale.set(1.11,1,.83);
-  mesh(torso,new THREE.CylinderGeometry(.088,.098,.045,8),trim,0,.585,-.045)
-    .scale.set(1,1,.9);
-  // The imported head is cut at the jaw line; a slim neck cylinder on
-  // the torso bridges the jersey to the jaw (the model's own long,
-  // slanted neck looked wrong against the stylised body).
-  mesh(torso, new THREE.CylinderGeometry(.05, .05, .19, 8), skin, 0, .695, -.045);
-  const head = new THREE.Group();
-  head.position.set(0, .83, 0);
-  torso.add(head);
-  // Imported CC0 head (shared with soccer), morphed by face type.
-  buildImportedHead(head, material, {
-    face, skinTone: face.skin, hairColor,
-    hairstyle: HAIRSTYLES[(player.id * 7 + player.slot * 3) % HAIRSTYLES.length],
-    seed: faceSeed, f: 1.02, seat: -.25,
-  });
-  const legs = [], arms = [];
-  for (const side of [-1, 1]) {
-    const thigh = new THREE.Group();
-    thigh.scale.set(.9+player.slot*.052,legRatio,1);
-    thigh.position.set(side * .095,.99+hipRise,0);
-    thigh.rotation.order = 'ZXY';
-    group.add(thigh);
-    mesh(thigh, new THREE.CylinderGeometry(.078,.064,.46,7), skin, 0,-.22,0);
-    mesh(thigh, new THREE.CylinderGeometry(.092,.078,.21,7), trim, 0,-.055,0);
-    // Shorts side stripe in the jersey colour.
-    mesh(thigh, new THREE.BoxGeometry(.018,.19,.05), main, side * .088,-.055,0);
-    const knee = new THREE.Group();
-    knee.position.y = -.47;
-    thigh.add(knee);
-    mesh(knee, new THREE.IcosahedronGeometry(.07,1), skin, 0,0,0);
-    mesh(knee, new THREE.LatheGeometry([
-      [.044,-.45], [.044,-.36], [.055,-.24], [.067,-.14], [.064,-.07], [.052,0]
-    ].map(([r,y])=>new THREE.Vector2(r,y)),14), skin, 0,0,0);
-    const ankle = new THREE.Group();
-    ankle.position.y = -.46;
-    knee.add(ankle);
-    mesh(ankle, new THREE.SphereGeometry(1,16,10), shoe, 0,-.052,.066).scale.set(.067,.060,.134);
-    // Light sole under the shoe.
-    mesh(ankle, new THREE.SphereGeometry(1,16,8), material(0xf3f0e6), 0,-.097,.07).scale.set(.069,.018,.136);
-    legs.push({hip:thigh, knee, ankle});
-    const arm = new THREE.Group();
-    arm.scale.setScalar(.97+.022*player.slot);
-    arm.position.set(side * .222,.54,0);
-    torso.add(arm);
-    mesh(arm,new THREE.SphereGeometry(.081,14,10),skin,0,-.035,0).scale.set(1,1.38,.95);
-    mesh(arm,new THREE.CylinderGeometry(.054,.046,.14,7),skin,0,-.17,0);
-    const elbow = new THREE.Group();
-    elbow.position.y = -.245;
-    arm.add(elbow);
-    mesh(elbow,new THREE.IcosahedronGeometry(.062,1),skin,0,0,0);
-    mesh(elbow,new THREE.CylinderGeometry(.052,.042,.25,7),skin,0,-.125,0);
-    const wrist = new THREE.Group();
-    wrist.position.y=-.255;
-    elbow.add(wrist);
-    const palm=mesh(wrist,new THREE.BoxGeometry(.108,.125,.040),skin,0,-.062,0);
-    palm.rotation.x=-.18; // Visible open palm, rather than a spherical fist.
-    for(let finger=-1;finger<=1;finger++) {
-      mesh(wrist,new THREE.CylinderGeometry(.013,.010,.075,5),skin,finger*.031,-.153,.014);
-    }
-    const palmPoint=new THREE.Object3D();
-    palmPoint.position.set(0,-.17,.02);
-    wrist.add(palmPoint);
-    arms.push({shoulder:arm, elbow, wrist, palmPoint});
-  }
-  const plate = document.createElement('canvas');
-  plate.width = 128; plate.height = 128;
-  const ctx = plate.getContext('2d');
-  ctx.fillStyle = '#fff6e6';ctx.textAlign='center';ctx.font='bold 75px Arial';
-  ctx.fillText(String(player.number),64,89);
-  // Number faces backward (-local Z). It no longer appears on the chest.
-  const number=mesh(torso,new THREE.PlaneGeometry(.32,.32),
-    new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(plate),
-      transparent:true,side:THREE.DoubleSide,depthWrite:false}),0,.36,-.17);
-  number.rotation.y=Math.PI;
-  group.scale.setScalar(player.height / 1.99);
-  return {group, legs, arms, torso, head, hipRise, playerId: player.id};
-}
-
-
-// Point fingertips at the ball with a two-link IK solve in torso space.
-// Arm parts remain attached to the skeleton and follow its turning.
-const palmTarget=new THREE.Vector3(), elbowBend=new THREE.Vector3();
-function aimPalm(model,armIndex,ball,amount,cradle=false) {
-  const part=model.arms[armIndex], side=armIndex?1:-1;
-  palmTarget.set(ball.x,ball.y+(cradle?.025:BALL_RADIUS),ball.z);
-  if(cradle){
-    const heading=model.group.rotation.y;
-    palmTarget.x+=Math.cos(heading)*side*.10;
-    palmTarget.z-=Math.sin(heading)*side*.10;
-  }
-  elbowBend.set(side*.12,-1,-.42);
-  aimLimb(part.shoulder,part.elbow,.425,palmTarget,elbowBend,amount);
-  part.wrist.rotation.x*=1-amount;
-}
-function contactAmount(ball) {
-  return ease((ball.y-.78)/.23);
-}
-
 // Alpha-textured discs give soft visible contact shadows even on GPUs with
 // limited real-time shadow resolution. Geometry is shared across ten players.
 function shadowTexture() {
@@ -205,7 +71,7 @@ function contactShadow(parent,texture,size) {
   });
   const circle=new THREE.Mesh(new THREE.PlaneGeometry(1,1),material);
   circle.rotation.x=-Math.PI/2;
-  circle.position.y=-.041;
+  circle.position.y=.010;
   circle.scale.set(size,size,1);
   circle.renderOrder=2;
   parent.add(circle);
@@ -244,17 +110,21 @@ export class ArenaScene {
     this.ball = createBasketball();
     this.scene.add(this.ball);
     this.spinAxis = new THREE.Vector3();
+    this.hips = new THREE.Vector3();
   }
   makeCourt() {
-    cuboid(this.world,[45,.55,29],0x1b252f,[0,-.37,0]);
+    cuboid(this.world,[62,.5,50],0x1f2a35,[0,-.29,0]);
+    // Painted apron frames the boards.
+    cuboid(this.world,[31.6,.02,17.4],0x24435c,[0,-.032,0]);
     mesh(this.world,new THREE.PlaneGeometry(COURT.length,COURT.width),
-      new THREE.MeshStandardMaterial({map:woodTexture(),roughness:.49,metalness:.04}),0,-.067,0).rotation.x = -Math.PI/2;
+      new THREE.MeshStandardMaterial({map:woodTexture(),roughness:.49,metalness:.04}),0,-.014,0).rotation.x = -Math.PI/2;
+    // The painted areas take the home club's colour.
     for (const side of [-1,1]) {
-      mesh(this.world,new THREE.PlaneGeometry(3.5,COURT.width),new THREE.MeshBasicMaterial({color:0x456071,transparent:true,opacity:.24}),
-        side*12.25,-.059,0).rotation.x=-Math.PI/2;
+      mesh(this.world,new THREE.PlaneGeometry(5.8,4.9),new THREE.MeshStandardMaterial({color:0x2c5a7c,transparent:true,opacity:.82,roughness:.5}),
+        side*11.1,-.008,0).rotation.x=-Math.PI/2;
     }
     const w=.06;
-    this.world.add(paintLines(w,0xfff0d3,-.055,({stripe,arc})=>{
+    this.world.add(paintLines(w,0xfff0d3,-.002,({stripe,arc})=>{
       for(const z of [-7.5,7.5])stripe(0,z,28+w,w);
       for(const x of [-14,0,14])stripe(x,0,w,15);
       arc(0,0,1.8);
@@ -290,39 +160,35 @@ export class ArenaScene {
     }
   }
   makeArena() {
-    for(const side of [-1,1]){
-      for(let row=0;row<7;row++){
-        const z=side*((side>0?11.25:9.1)+row*1.25);
-        cuboid(this.world,[35,.5,1.35],row%2?0x263346:0x36445a,[0,.45+row*.57,z]);
-      }
-      for(let row=0;row<3;row++){
-        const x=side*(17.3+row*1.55);
-        cuboid(this.world,[1.45,.75,30],row%2?0x233044:0x35465b,[x,.4+row*.74,0]);
-      }
-    }
+    this.adverts=new Adverts(this.renderer.capabilities.getMaxAnisotropy());
+    this.screen=new ScoreScreen();
+    this.dressArena();
     this.makeCrowd();
-    for(const x of [-15.6,15.6]) {
-      cuboid(this.world,[.7,7,.7],0x233044,[x,10,-16]);
-      cuboid(this.world,[.7,7,.7],0x233044,[x,10,16]);
-    }
+  }
+  // Club colours hang from the roof and cover the lanes.
+  dressArena() {
+    if(this.arena)disposeObject(this.arena.group);
+    this.adverts.boards.length=0;
+    this.arena=createArena(this.adverts,this.screen,this.squads);
+    this.world.add(this.arena.group);
   }
   makePlayers() {
-    for (const model of this.models) disposeObject(model.group,true);
+    for (const model of this.models) disposeObject(model.g,true);
     this.shadows.forEach(shadow=>disposeObject(shadow));
     this.shadows=this.match.players.map(()=>contactShadow(this.scene,this.shadowTexture,.78));
     this.models = this.match.players.map(p => {
       const model = createAthlete(p,this.squads[p.team]);
-      this.playersGroup.add(model.group);
+      this.playersGroup.add(model.g);
       return model;
     });
   }
   makeCrowd() {
     if(this.crowd)disposeObject(this.crowd.group);
-    this.crowd=createCrowd(this.squads.map(s=>s.color),arenaSeats,795);
+    this.crowd=createCrowd(this.squads.map(s=>s.color),arenaSeats(lcg(795)),795);
     this.world.add(this.crowd.group);
   }
   setSquads(squads) {
-    this.squads=squads;this.makePlayers();this.makeCrowd();
+    this.squads=squads;this.makePlayers();this.dressArena();this.makeCrowd();
     this.sideline.group.removeFromParent();
     this.sideline=makeSidelines(this.world,THREE,this.squads);
   }
@@ -330,133 +196,34 @@ export class ArenaScene {
     setCameraMode(this,mode);
   }
   update(dt, gameDt = dt) {
+    // The clock has stopped after full time, the celebrations have not.
+    if(this.match.ended)advanceActions(this.match.players,dt);
     for (const model of this.models) {
       const p = this.match.players[model.playerId];
-      const motion=defenseAnimationState(this.match,p,guardPose(this.match,p));
-      const guard=motion.guard;
-      const body=runningBodyPose(p.phase,p.speed,!!guard,p.turnRate||0,p.accel||0);
-      const jumping=jumpHeight(p);
-      // Defense faces the assigned player/ball while shuffling sideways.
-      // Offense continues to face its movement direction.
-      const offense=!guard && p.team===this.match.possession && Number.isFinite(p.heading);
-      const facing=motion.runFacing ? Math.atan2(p.vx,p.vz) : offense ? p.heading : guard ? guard.faceAngle
-        : p.speed>.1 ? Math.atan2(p.vx,p.vz) : model.group.rotation.y;
-      model.group.rotation.y+=angleDelta(facing, model.group.rotation.y)*damp(dt,motion.runFacing||offense?24:guard?5.5:6);
-      const dx=this.match.ball.x-p.x, dz=this.match.ball.z-p.z;
-      const gap=Math.hypot(dx,dz);
-      const bearing=Math.atan2(dx,dz)-model.group.rotation.y;
-      const gaze=damp(dt, 9);
-      model.head.rotation.y+=(.70*Math.sin(bearing)*Math.min(gap,1)-model.head.rotation.y)*gaze;
-      const pitch=-.65*Math.atan2(this.match.ball.y-p.height,Math.max(gap,1.7));
-      model.head.rotation.x+=(pitch-model.head.rotation.x)*gaze;
-      const incoming=this.match.flight;
-      const receiving=incoming?.kind==='pass' && incoming.to===p.id;
-      const untilCatch=receiving ? incoming.duration*(1-incoming.t)-PASS_CATCH : Infinity;
-      const gather=receiving ? ease(1-Math.abs(untilCatch)/.24) : 0;
-      const running=Math.min(1,p.speed/3.5);
-      const wave=Math.sin(p.phase)*.67*running;
-      const crouch=guard?.crouch ?? 0;
-      const shuffle=guard ? guardShuffle(p,model.group.rotation.y) : null;
-      if(shuffle)shuffle.amount*=1-ease(jumping/.08);
-      const shuffleWeight=shuffle?.amount ?? 0;
-      const dip=gather*.085;
-      const groundOffset=body.bounce*(1-shuffleWeight)-.081*shuffleWeight-dip;
-      if(shuffle)shuffle.groundOffset=groundOffset/model.group.scale.y;
-      model.group.position.set(p.x,groundOffset+jumping,p.z);
+      poseAthlete(model,p,this.match,dt);
+      updateHands(model,p,this.match.ball,this.camera,dt,{radius:.12,reach:6.4});
+      const shadow=shadowAppearance(Math.max(0,model.pelvis.getWorldPosition(this.hips).y-.95*model.heightScale),.84);
       const floorShadow=this.shadows[p.id];
-      const shadow=shadowAppearance(groundOffset+jumping,.84);
-      floorShadow.position.set(p.x,-.038,p.z);
+      floorShadow.position.set(this.hips.x,.012,this.hips.z);
       floorShadow.scale.set(shadow.radius,shadow.radius,1);
       floorShadow.material.opacity=shadow.opacity;
-      const legBlend=damp(Math.min(dt,.08),12+10*shuffleWeight);
-      const inAir=jumping>.03;
-      for(let i=0;i<2;i++){
-        const side=i?1:-1;
-        const pose=runningLegPose(p.phase,p.speed,!!guard,side,guard?.footSpread ?? 0,p.accel,p.turnRate,shuffle);
-        const leg=model.legs[i];
-        const hipTarget=pose.hipX+(inAir ? (i===0?.20:-.16):0)-gather*.17;
-        const kneeTarget=pose.kneeX+(inAir?.36:0)+gather*.31;
-        leg.hip.rotation.x += (hipTarget-leg.hip.rotation.x)*legBlend;
-        leg.hip.rotation.z += (pose.hipZ-leg.hip.rotation.z)*legBlend;
-        leg.knee.rotation.x += (kneeTarget-leg.knee.rotation.x)*legBlend;
-        leg.ankle.rotation.x += (pose.ankleX-leg.ankle.rotation.x)*legBlend;
-        leg.ankle.rotation.z += ((pose.ankleZ ?? 0)-leg.ankle.rotation.z)*legBlend;
-      }
-      const ft=this.match.freeThrows;
-      const isFreeThrow=ft?.shooter===p.id && ft.state==='flight';
-      const isShooting=p.action==='shoot';
-      const shotProgress=isFreeThrow ? 1-ft.timer/1.65 : 1-p.actionTime/.8;
-      const hop=isShooting && isFreeThrow ? .025*
-        Math.sin(Math.PI*Math.max(0,Math.min(1,shotProgress))) : 0;
-      const naturalBounce=.025*Math.abs(Math.sin(p.phase))*running;
-      model.torso.position.y=.99+(guard?-crouch*.5*(1-shuffleWeight*.55):naturalBounce*.30)+hop+model.hipRise;
-      model.torso.rotation.x=guard?.10:body.lean;
-      model.torso.rotation.z=shuffle?-.10*Math.sign(shuffle.lateral)*shuffleWeight:-body.bank;
-      const blend=damp(dt, 11);
-      for(let i=0;i<2;i++){
-        const side=i?1:-1;
-        const arm=model.arms[i];
-        let x=(i?wave:-wave)*.65, z=side*.08, ex=-.15, ez=0, wx=-.12;
-        if(p.jump?.type==='dunk'){
-          x=-2.7;z=side*.18;ex=-.05;wx=0;
-        }else if(guard){
-          const target=guard.arms[i];
-          x=target.shoulderX;z=target.shoulderZ;
-          ex=target.elbowX;ez=target.elbowZ;wx=target.wristX;
-        }else if(isShooting){
-          // The guide hand opens away while the shooting wrist folds over.
-          const shot=this.match.flight;
-          const sinceRelease=isFreeThrow ? shotProgress*1.65 :
-            shot?.from===p.id ? shot.t*shot.duration-SHOT_GATHER : 0;
-          const snap=ease(sinceRelease/.14);
-          x=i ? -2.55-.21*snap : -2.45+.55*snap;
-          z=side*(i ? .12 : .22+.14*snap);
-          ex=i ? -.25+.21*snap : -.32;
-          wx=i ? -.12-.95*snap : -.1;
-        }else if(p.action==='dribble'){
-          const active=this.match.ballControl?.hand===side;
-          x=active?-.65:-.18;ex=active?-.53:-.32;
-        }else if(p.action==='pass'||p.action==='catch'){
-          x=-1.18;z=side*.18;ex=-.4;
-        }
-        arm.shoulder.rotation.x += (x-arm.shoulder.rotation.x)*blend;
-        arm.shoulder.rotation.z += (z-arm.shoulder.rotation.z)*blend;
-        arm.elbow.rotation.x += (ex-arm.elbow.rotation.x)*blend;
-        arm.elbow.rotation.z += (ez-arm.elbow.rotation.z)*blend;
-        arm.wrist.rotation.x += (wx-arm.wrist.rotation.x)*blend;
-      }
-      const flight=this.match.flight,control=this.match.ballControl;
-      const active=this.match.owner===p && control?.mode==='dribble';
-      const securing=this.match.owner===p && control?.mode==='secure';
-      if(active) {
-        aimPalm(model,control.hand===-1?0:1,this.match.ball,contactAmount(this.match.ball));
-      } else if(securing) {
-        for(let i=0;i<2;i++)aimPalm(model,i,this.match.ball,.92,true);
-      } else if(flight?.from===p.id && flight.stage==='gather') {
-        const gather=flight.kind==='pass'?PASS_GATHER:SHOT_GATHER;
-        const progress=ease((flight.t*flight.duration)/gather);
-        for(let i=0;i<2;i++)aimPalm(model,i,this.match.ball,.55+progress*.45);
-      } else if(flight?.kind==='pass' && flight.to===p.id) {
-        const remaining=flight.duration*(1-flight.t);
-        if(flight.stage==='catch'||remaining<PASS_CATCH+.22) {
-          const approach=Math.max(0,remaining-PASS_CATCH);
-          const reach=flight.stage==='catch'?1:ease(1-approach/.22);
-          for(let i=0;i<2;i++){
-            const near=(i===0?-1:1)===flight.hand;
-            const trailing=p.speed>1.25 && !near ? ease(1-Math.max(0,remaining-.07)/.21) : 1;
-            aimPalm(model,i,this.match.ball,reach*trailing,true);
-          }
-        }
-      } else if(this.match.freeThrows?.shooter===p.id && this.match.freeThrows.state==='setup') {
-        for(let i=0;i<2;i++)aimPalm(model,i,this.match.ball,.93);
-      }
     }
     this.sideline.update(this.match,dt);
-    if(gameDt>0)animateCrowd(this.crowd,dt);
+    const {score,clock,quarter,ended}=this.match;
+    if(this.lastScore && (score[0]>this.lastScore[0] || score[1]>this.lastScore[1]))this.roar=2.6;
+    this.lastScore=[...score];
+    this.roar=Math.max(0,(this.roar??0)-dt);
+    this.adverts.update(dt,this.roar>0 ? ROAR_ROW : null);
+    this.screen.update({teams:this.squads,score,clock:formatClock(Math.max(0,Math.ceil(clock))),period:ended ? 'FINAL' : 'Q'+quarter});
+    if(gameDt>0 || ended)animateCrowd(this.crowd,dt,{score,strength:.8,ball:this.match.ball,
+      tension:[0,1].map(t=>this.match.flight?.team===t && this.match.flight.kind==='shot' ? .5 : 0),
+      celebrating:ended && score[0]!==score[1] ? Number(score[1]>score[0]) : -1});
+    // From the rafters the rig would hide the court.
+    this.arena.rig.visible=this.camera.position.y<13.5;
     const b=this.match.ball;
     this.ball.position.set(b.x,b.y,b.z);
     const ballShade=shadowAppearance(b.y,.54);
-    this.ballShadow.position.set(b.x,-.034,b.z);
+    this.ballShadow.position.set(b.x,.014,b.z);
     this.ballShadow.material.opacity=ballShade.opacity;
     this.ballShadow.scale.set(ballShade.radius,ballShade.radius,1);
     const shot=this.match.flight, ft=this.match.freeThrows;

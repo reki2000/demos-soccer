@@ -5,6 +5,7 @@ import { addMesh as mesh, disposeObject } from './scene-kit.js';
 import { getPlayerProfile } from './roster.js';
 import { buildImportedHead } from './face.js';
 import { fnv1a } from './seeded.js';
+import { addHand } from './hands.js';
 export { posePlayer } from './player-pose.js';
 
 const material = color => new THREE.MeshStandardMaterial({ color, roughness: .85, flatShading: true });
@@ -94,13 +95,15 @@ export function createPlayer(p, team) {
     segment(elbow, .046, .03, .26, skin);
     const hand = mesh(elbow, new THREE.SphereGeometry(keeper?.075:.052,12,8),glove??skin,0,-.285);
     hand.scale.set(keeper?.97:.8,keeper?1.29:1.25,keeper?.63:.65);
+    const plain=[hand];
     if(keeper){
       segment(elbow,.046,.053,.06,trim,-.23);
       const thumb=mesh(elbow,new THREE.SphereGeometry(.027,8,6),glove,-side*.056,-.277,.02);
       thumb.scale.set(.72,1.45,.75);
       thumb.rotation.z=-side*.42;
+      plain.push(thumb);
     }
-    arms.push({ shoulder, elbow, hand, side });
+    arms.push({ shoulder, elbow, palm: hand, hand: addHand(elbow, side, glove ?? skin, plain, { y: -.235, size: keeper ? 1.3 : 1 }), side });
   }
   if (typeof document !== 'undefined' && !['coach', 'referee'].includes(p.role)) {
     const canvas = document.createElement('canvas');

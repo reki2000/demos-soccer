@@ -1,8 +1,11 @@
-import { clamp, angleDelta, damp, trackSpeed } from '../src/math.js';
+import { clamp, smoothstep, angleDelta, damp, trackSpeed } from '../src/math.js';
 // Each player maintains an independent intention. The team shape is a guide,
 // not a fixed set of targets; on-ball pressure, cuts, help defense and spacing
 // all change where players try to move.
 import { COURT } from './court.js';
+import { strideFrequency, strideTempo } from '../src/gait.js';
+import { advanceGlide, isPlanted, startAct } from './athletic-motion.js';
+import { worldToLocal } from './ball-motion.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const SPOTS = [
@@ -17,6 +20,7 @@ export function resetIntent(match) {
   for (const p of match.players) {
     p.thinkIn = 0;
     p.feint = null;
+    p.spin = 0;
     p.beaten = 0;
     p.plan = 'transition';
     p.intent = 'transition';
@@ -28,7 +32,7 @@ export function resetIntent(match) {
 
 // An opponent is truly open if the passing lane is not occupied, not just if
 // the defender assigned to the receiver happens to be far away.
-function laneClearance(match, from, to) {
+export function laneClearance(match, from, to) {
   const dx = to.x - from.x, dz = to.z - from.z;
   const len2 = Math.max(.01, dx * dx + dz * dz);
   let clearance = 10;
@@ -156,7 +160,15 @@ export function updateMovement(match, dt) {
   const helpId = holder ? [...defenders].filter(p => p.id !== onBallId)
     .sort((a,b) => distance(a,match.basket(match.possession)) - distance(b,match.basket(match.possession)))[0].id : -1;
 
+  const board = ['shot', 'rebound'].includes(match.flight?.kind) ? match.basket(match.flight.team) : null;
   for (const p of match.players) {
+    if (board && p.id !== match.flight.from && distance(p, board) < 5.5 && p.slot > (p.team === match.possession ? 2 : 0)) {
+      // Shot in the air: seal a spot below the rim, defenders on the inside.
+      const away = Math.atan2(p.z - board.z, p.x - board.x), depth = p.team === match.possession ? 2.6 : 1.7;
+      p.targetX = clamp(board.x + Math.cos(away) * depth, -COURT_X, COURT_X);
+      p.targetZ = clamp(board.z + Math.sin(away) * depth, -COURT_Z, COURT_Z);
+      continue;
+    }
     p.thinkIn -= dt;
     // The defender containing the ball continuously adjusts, others have
     // asynchronous, player-specific decision intervals.
@@ -190,27 +202,79 @@ export function updateMovement(match, dt) {
     } else {
       if (!f.crossed) {
         f.crossed = true;
-        if (match.ballControl?.mode === 'dribble') {
-          match.ballControl.hand = -match.ballControl.hand;
-          match.ballControl.cooldown = .55;
+        const control = match.ballControl;
+        if (control?.mode === 'dribble' && f.style !== 'hesi') {
+          // The ball sweeps from wherever it is into the other hand.
+          control.hand = -control.hand;
+          control.cooldown = .9;
+          control.sweep = {style: f.style ?? 'cross', hand: control.hand, t: 0,
+            duration: f.style === 'spin' ? .46 : .36, from: worldToLocal(p, match.ball)};
         }
         if (defender) defender.beaten = .55;
-        if (typeof match.emit === 'function') match.emit('feint', {team: p.team, player: p.id, defender: f.defender});
+        if (typeof match.emit === 'function') match.emit('feint', {team: p.team, player: p.id, defender: f.defender, style: f.style ?? 'cross'});
       }
+      // A spin turns the back on the defender while rolling past.
+      p.spin = f.style === 'spin' ? f.side * Math.PI * 2 * smoothstep((f.t - .3) / (f.dur - .3)) : 0;
       p.targetX = clamp(hoop.x - Math.sign(hoop.x) * .85, -COURT_X, COURT_X);
       p.targetZ = clamp(p.z - lz * 1.1, -1.8, 1.8);
     }
     if (f.t >= f.dur) {
       p.feint = null;
+      p.spin = 0;
       p.plan = 'drive';
       p.intent = 'drive';
     }
   }
 
-  // Accelerated steering rather than teleporting to straight-line waypoints.
+  // On-ball defenders dig at the dribble without leaving their stance.
+  const guardian = match.players[onBallId];
+  if (guardian && match.owner && !guardian.jump && !guardian.act && !(guardian.beaten > 0)) {
+    guardian.pokeIn = (guardian.pokeIn ?? 1) - dt;
+    if (guardian.pokeIn <= 0) {
+      guardian.pokeIn = 1.3 + ((guardian.id * 7 + Math.floor(match.elapsed * 10)) % 13) * .13;
+      if (distance(guardian, match.owner) < 1.7) startAct(guardian, 'swipe', .42);
+    }
+  }
+  steer(match, dt);
+}
+
+// Where everyone walks, jogs or sprints to while the ball is dead.
+export function setShape(match, team, {walk = false, reset = false} = {}) {
+  const basket = match.basket(team), sign = match.direction(team);
+  for (const p of match.players) {
+    const spot = SPOTS[p.slot];
+    if (reset) {
+      const side = match.direction(p.team);
+      p.targetX = -side * (8.4 - (p.slot > 2 ? 1.2 : 0));
+      p.targetZ = [0, -3.7, 3.7, -1.8, 1.8][p.slot];
+      continue;
+    }
+    const depth = p.team === team ? spot.depth : spot.depth * .72;
+    const x = basket.x - sign * depth, z = spot.z * (p.team === team ? 1 : .78);
+    const gap = Math.hypot(x - p.x, z - p.z), share = walk ? Math.min(1, 1.6 / Math.max(gap, .01)) : 1;
+    p.targetX = p.x + (x - p.x) * share;
+    p.targetZ = p.z + (z - p.z) * share;
+  }
+}
+
+// Accelerated steering rather than teleporting to straight-line waypoints.
+// `pace` replaces the live-play speed limits while the ball is dead.
+export function steer(match, dt, pace) {
   // Repulsion is evaluated before integration so it changes the movement path.
   const next = [];
   for (const p of match.players) {
+    const glide = p.glide ? advanceGlide(p, dt) : null;
+    if (glide) {
+      next.push({x: clamp(glide.x,-COURT_X,COURT_X), z: clamp(glide.z,-COURT_Z,COURT_Z),
+        vx: clamp((glide.x - p.x) / Math.max(dt,.001), -4.5, 4.5), vz: clamp((glide.z - p.z) / Math.max(dt,.001), -4.5, 4.5)});
+      continue;
+    }
+    // Nobody steers in mid-air or while sliding along the floor.
+    if (p.fall || p.jump?.elapsed >= 0) {
+      const keep = Math.exp(-dt * (p.fall ? 4.5 : .9)), vx = p.vx * keep, vz = p.vz * keep;
+      next.push({x: clamp(p.x + vx*dt,-COURT_X,COURT_X), z: clamp(p.z + vz*dt,-COURT_Z,COURT_Z), vx, vz});
+      continue;
+    }
     let dx = p.targetX - p.x, dz = p.targetZ - p.z;
     const gap = Math.hypot(dx,dz);
     if (gap > .02) {dx /= gap; dz /= gap;}
@@ -234,6 +298,10 @@ export function updateMovement(match, dt) {
     // Explosive first step out of the crossover; a beaten defender can only shuffle.
     if (p.feint && p.feint.t >= .3) speedCap += 1.55;
     if (p.beaten > 0) speedCap *= .45;
+    if (pace) speedCap = Math.min(pace, pace * .86 + (p.id % 4) * .1);
+    const planted = isPlanted(p) || (p === match.owner && match.ballControl?.mode !== 'dribble');
+    if (planted) speedCap = .04;
+    else if (p.jump) speedCap = Math.min(speedCap, .9);
     const desiredSpeed = Math.min(speedCap, Math.sqrt(2 * 4.2 * gap));
     let wantX = dx * desiredSpeed + sx * 2.0;
     let wantZ = dz * desiredSpeed + sz * 2.0;
@@ -242,7 +310,7 @@ export function updateMovement(match, dt) {
     const ax = wantX - p.vx, az = wantZ - p.vz;
     // The first step out of a crossover is explosive: roughly double the
     // normal acceleration cap while bursting past the beaten defender.
-    const accelCap = p.feint && p.feint.t >= .3 ? 11 : 5.1;
+    const accelCap = planted ? 13 : p.feint && p.feint.t >= .3 ? 11 : 5.1;
     const amount = Math.min(1, accelCap * dt / Math.max(.001, Math.hypot(ax,az)));
     const vx = p.vx + ax * amount, vz = p.vz + az * amount;
     next.push({x: clamp(p.x + vx*dt,-COURT_X,COURT_X),
@@ -263,11 +331,14 @@ export function updateMovement(match, dt) {
       const d=Math.hypot(dx,dz);
       if(d>=minGap)continue;
       const theta=(i*1.9+j*2.7), nx=d>.001?dx/d:Math.cos(theta),nz=d>.001?dz/d:Math.sin(theta);
-      const push=(minGap-d)*.505;
-      a.x=clamp(a.x-nx*push,-COURT_X,COURT_X);
-      a.z=clamp(a.z-nz*push,-COURT_Z,COURT_Z);
-      b.x=clamp(b.x+nx*push,-COURT_X,COURT_X);
-      b.z=clamp(b.z+nz*push,-COURT_Z,COURT_Z);
+      // A body in flight or on the floor holds its line; the others give way.
+      const fixedA=isCommitted(a), fixedB=isCommitted(b);
+      const push=fixedA||fixedB ? Math.min((minGap-d)*.505,1.6*dt) : (minGap-d)*.505;
+      const pushA=fixedA ? 0 : push, pushB=fixedB ? 0 : push;
+      a.x=clamp(a.x-nx*pushA,-COURT_X,COURT_X);
+      a.z=clamp(a.z-nz*pushA,-COURT_Z,COURT_Z);
+      b.x=clamp(b.x+nx*pushB,-COURT_X,COURT_X);
+      b.z=clamp(b.z+nz*pushB,-COURT_Z,COURT_Z);
     }
   }
   for(const p of match.players) {
@@ -282,13 +353,29 @@ export function updateMovement(match, dt) {
     if(p.throwTime>0) {
       p.throwTime=Math.max(0,p.throwTime-dt);
       p.heading=p.throwHeading;
-    } else if(p.speed>.12) {
-      const applied=angleDelta(Math.atan2(p.vx,p.vz), p.heading??0)*damp(dt, 7);
+    } else if(!p.fall) {
+      const applied=angleDelta(lookBearing(match,p), p.heading??0)*damp(dt, 7);
       p.heading=(p.heading??0)+applied;
       if (dt > 0) p.turnRate = clamp(applied / dt, -4, 4);
     }
     p.phase += p.speed*dt*5.4*(1.99/p.height)*(1+clamp(p.accel,-5,6)*.018);
+    p.sidestep = p.speed>.3 ? Math.abs(Math.sin(Math.atan2(p.vx,p.vz)-p.heading)) : 0;
+    p.stride = (p.stride??p.phase) + dt*Math.PI*2*strideFrequency(p.speed)*strideTempo(strideOf(p));
     p.actionTime=Math.max(0,p.actionTime-dt);
     if(p.actionTime===0)p.action=p===match.owner?'dribble':'idle';
   }
+}
+
+const isCommitted = p => !!p.fall || !!p.glide && p.glide.t >= 0 || p.jump?.elapsed >= 0;
+
+// strideTempo reads footballer profiles in centimetres.
+export const strideOf = p => ({profile: {height: p.height * 100}, accel: p.accel, sidestep: p.sidestep});
+
+// Runners look where they go; the slower the movement, the more the body
+// squares up to the rim (ball-handler) or to the ball (everyone else).
+function lookBearing(match, p) {
+  const focus = p === match.owner ? match.basket(p.team) : match.ball;
+  const dx = focus.x - p.x, dz = focus.z - p.z, gap = Math.max(.6, Math.hypot(dx, dz));
+  const pull = p === match.owner ? .8 : 1.5;
+  return Math.atan2(p.vx + dx / gap * pull, p.vz + dz / gap * pull);
 }

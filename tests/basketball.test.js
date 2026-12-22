@@ -4,6 +4,11 @@ import { BasketballMatch, COURT, SQUADS, playerDisplayName } from '../basketball
 import { resetIntent } from '../basketball/tactics.js';
 import { lcg } from '../src/seeded.js';
 
+// Walk to the line, ritual, release and, after a miss, the rebound.
+function playFreeThrow(game) {
+  for(let i=0;i<300 && game.freeThrows;i++)game.updateFreeThrows(.05);
+}
+
 test('basketball fixture starts with ten players and a 24-second possession', () => {
   const game = new BasketballMatch();
   assert.equal(game.players.length, 10);
@@ -126,7 +131,7 @@ test('free throw runs exactly one release and ends without a second shot',()=>{
   game.beginFreeThrows(0,2);
   assert.equal(game.freeThrows.total,1);
   const clock=game.clock,shotClock=game.shotClock;
-  game.updateFreeThrows(5);game.updateFreeThrows(7);
+  playFreeThrow(game);
   assert.equal(game.clock,clock);
   assert.equal(game.shotClock,shotClock);
   assert.equal(game.ftAttempts[0],1);
@@ -155,7 +160,7 @@ function fouledShot(random, range, gap, z) {
 function shootOneFreeThrow(game) {
   game.updateFlight(game.flight.duration);
   assert.equal(game.freeThrows.total,1);
-  game.updateFreeThrows(5);game.updateFreeThrows(7);
+  playFreeThrow(game);
 }
 const sequenced=values=>()=>values.shift()??.5;
 
@@ -185,7 +190,7 @@ test('made field goal with a shooting foul adds one free throw',()=>{
   game.updateFlight(game.flight.duration);
   assert.deepEqual(game.score,[2,0]);
   assert.equal(game.freeThrows.total,1);
-  game.updateFreeThrows(5);game.updateFreeThrows(7);
+  playFreeThrow(game);
   assert.deepEqual(game.score,[3,0]);
   assert.equal(game.ftMakes[0],1);
   assert.equal(game.makes[0],1);
@@ -194,6 +199,7 @@ test('made field goal with a shooting foul adds one free throw',()=>{
 test('team fouls reset each quarter while player foul totals persist', () => {
   const game = new BasketballMatch();
   game.callFoul(5,0);
+  game.pause=0;
   game.clock=.01;
   game.update(.02);
   assert.equal(game.quarter,2);

@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createPlayer, posePlayer, disposePlayer } from '../src/player.js';
 import { gaitPose, strideFrequency } from '../src/gait.js';
-import { createCrowd, animateCrowd } from '../src/crowd.js';
+import { animateCrowd } from '../src/crowd.js';
+import { createSupporters, stadiumSeats } from '../src/venue.js';
+import { updateHands } from '../src/hands.js';
+import { lcg } from '../src/seeded.js';
 import { createSidelines, updateSidelines, disposeSidelines } from '../src/sidelines.js';
 import { Match, countries } from '../src/simulation.js';
 
@@ -54,17 +57,52 @@ test('running has aerial phases, knee recovery, and finite poses through a full 
   disposePlayer(model);
 });
 
-test('crowd has varied clothing, skin tones, accessories, and animated supporters', () => {
-  const crowd = createCrowd(countries.slice(0, 2).map(c => c.shirt));
-  const [bodies, heads] = crowd.group.children;
-  assert.ok(bodies.count > 3000);
-  assert.equal(heads.count, bodies.count);
-  const colors = new Set();
-  for (let i = 0; i < 100; i++) colors.add(bodies.instanceColor.array.slice(i * 3, i * 3 + 3).join(','));
-  assert.ok(colors.size >= 6);
-  assert.ok(crowd.waving.length > 20);
-  animateCrowd(crowd, .1);
-  assert.ok(crowd.arms.instanceMatrix.array.every(Number.isFinite));
+test('crowd has varied clothing and skin tones, and only the scorers\' supporters get up', () => {
+  const { crowd } = createSupporters(countries.slice(0, 2).map(c => c.shirt));
+  assert.ok(crowd.count > 6000, String(crowd.count));
+  assert.equal(crowd.meshes.reduce((sum, mesh) => sum + mesh.count, 0), crowd.count);
+  for (const mesh of crowd.meshes) {
+    const tones = name => new Set(Array.from({ length: Math.min(80, mesh.count) }, (_, i) => mesh.geometry.attributes[name].array.slice(i * 3, i * 3 + 3).join()));
+    assert.ok(tones('skinTone').size >= 4);
+    assert.ok(new Set(Array.from({ length: Math.min(80, mesh.count) }, (_, i) => mesh.instanceColor.array.slice(i * 3, i * 3 + 3).join())).size >= 4);
+    assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
+  }
+  const level = crowd.uniforms.crowdCheer.value;
+  animateCrowd(crowd, .1, { score: [0, 0] });
+  assert.equal(level.x + level.y, 0);
+  for (let i = 0; i < 10; i++) animateCrowd(crowd, .1, { score: [0, 1] });
+  assert.ok(level.y > .9 && level.x === 0);
+  for (let i = 0; i < 100; i++) animateCrowd(crowd, .1, { score: [0, 1] });
+  assert.ok(level.y < .05);
+  let waves = 0;
+  for (let i = 0; i < 600; i++) { animateCrowd(crowd, .1, { ball: { x: 40, y: 0, z: 5 } }); waves = Math.max(waves, crowd.uniforms.crowdWave.value.y); }
+  assert.equal(waves, 1);
+  assert.ok(Math.abs(crowd.uniforms.crowdBall.value.x - 40) < .01);
+});
+
+test('spectators sit apart, outside the boards and facing the pitch', () => {
+  const people = stadiumSeats(lcg(3));
+  for (const p of people) {
+    assert.ok(Math.abs(p.z) > 43 || Math.abs(p.x) > 61 || Math.abs(p.x) > 51 && Math.abs(p.z) > 33);
+    assert.ok(Math.sin(p.facing) * p.x + Math.cos(p.facing) * p.z < 0);
+  }
+});
+
+test('fingers replace the plain hand only when the player fills the frame', () => {
+  const p = state({ emote: 'fists', emoteTime: 1 }), model = createPlayer(p, countries[0]);
+  posePlayer(model, p);
+  const camera = new THREE.PerspectiveCamera(45, 1, .1, 500);
+  const look = distance => {
+    camera.position.set(0, 1.5, distance);
+    camera.updateMatrixWorld();
+    updateHands(model, p, null, camera, .1);
+    return model.arms.map(arm => [arm.hand.mesh.visible, arm.palm.visible]);
+  };
+  assert.deepEqual(look(45), [[false, true], [false, true]]);
+  assert.deepEqual(look(4), [[true, false], [true, false]]);
+  assert.ok(model.arms.every(arm => Math.max(...arm.hand.mesh.morphTargetInfluences) > .9));
+  assert.deepEqual(look(45), [[false, true], [false, true]]);
+  disposePlayer(model);
 });
 
 test('sidelines contain three officials, two coaches, and fourteen seated substitutes', () => {

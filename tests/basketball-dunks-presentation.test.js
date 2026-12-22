@@ -103,8 +103,7 @@ test('every foul sequence produces exactly one animated free throw',()=>{
   const match=new BasketballMatch((type,data)=>events.push({type,data}),()=>0);
   match.beginFreeThrows(0,3);
   assert.equal(match.freeThrows.total,1);
-  match.updateFreeThrows(5);
-  match.updateFreeThrows(5);
+  for(let i=0;i<300 && match.freeThrows;i++)match.updateFreeThrows(.05);
   assert.equal(match.ftAttempts[0],1);
   assert.equal(events.filter(e=>e.type==='freeThrowAttempt').length,1);
   assert.equal(match.freeThrows,null);
@@ -118,8 +117,9 @@ test('ball and player shadows soften and spread as height increases',()=>{
   const scene=readFileSync(new URL('../basketball/scene.js',import.meta.url),'utf8');
   assert.match(scene,/this\.ballShadow\.position\.set\(b\.x/);
   assert.match(scene,/this\.shadows\[p\.id\]/);
-  assert.match(scene,/number\.rotation\.y=Math\.PI/);
-  assert.match(scene,/\.scale\.set\(1\.12,1,\.84\)/);
+  const athlete=readFileSync(new URL('../basketball/athlete.js',import.meta.url),'utf8');
+  assert.match(athlete,/number\.rotation\.y=Math\.PI/);
+  assert.match(athlete,/\.scale\.set\(1\.12,1,\.84\)/);
 });
 
 test('basketball commentary varies on repeated events with real-world-style fictional rosters',()=>{
