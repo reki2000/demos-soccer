@@ -48,15 +48,13 @@ test('shooters and nearby defenders jump; rebounders jump to contest the rebound
   assert.ok(game.players.some(p=>p.jump?.type==='rebound'));
 });
 
-test('arena contains benches, substitutes, coaches and three distinct referees',()=>{
+test('arena contains benches, substitutes, and coaches',()=>{
   const layout=sidelineLayout();
   assert.equal(layout.seats.length,12);
   assert.equal(layout.seats.filter(x=>x.slot<5).length,10);
   assert.equal(layout.coaches.length,2);
-  assert.equal(layout.referees.length,3);
   assert.ok(layout.seats.every(x=>Math.abs(x.z)>7.5));
   assert.ok(layout.coaches.every(x=>Math.abs(x.z)>7.5));
-  assert.ok(layout.referees.every(x=>Math.abs(x.x)<13 && Math.abs(x.z)<7.5));
 });
 
 test('crowd intensity responds to scores',()=>{
@@ -131,10 +129,11 @@ test('both games offer compact sound and camera controls in the fullscreen viewp
     const viewport=html.indexOf('id="viewport"');
     const sidebar=html.indexOf('<aside');
     assert.ok(camera>viewport&&camera<sidebar);
-    for(const id of ['fullscreen-inview','audio-enable-inview','crowd-toggle','voice-toggle','audio-status']){
+    for(const id of ['fullscreen-inview','audio-enable-inview','crowd-toggle','voice-toggle','commentary-toggle','player-overlays','audio-status']){
       assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1,path+' '+id);
     }
-    assert.match(html,/縮小/);
+    // The screen-size button sits on the picture, not inside the closed panel.
+    assert.ok(html.indexOf('id="fullscreen-inview"')<camera);
     assert.equal((html.match(/data-camera="/g)||[]).length,4);
   }
 });
@@ -193,7 +192,7 @@ test('basketball default camera is the ball-follow mode',()=>{
   const scene=readFileSync(new URL('../src/scene-kit.js',import.meta.url),'utf8');
   const html=readFileSync(new URL('../basketball/index.html',import.meta.url),'utf8');
   assert.match(scene,/view\.mode = 'follow'/);
-  assert.match(html,/<button data-camera="follow" class="active"/);
+  assert.match(html,/<button data-camera="follow" class="deck-tile active"/);
   assert.match(html,/id="camera-label">BALL FOLLOW</);
 });
 

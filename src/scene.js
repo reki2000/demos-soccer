@@ -12,7 +12,7 @@ import {createSupporters, createSeats, createBoards, createScreens, createMasts}
 import {formatClock} from './view-controls.js';
 import {updateHands} from './hands.js';
 import {createPlayer, posePlayer, disposePlayer} from './player.js';
-import {addMesh,setCameraMode,initView,placeHalo,frameCamera,disposeObject} from './scene-kit.js';
+import {addMesh,setCameraMode,initView,placeHalo,frameCamera,fitShot,disposeObject} from './scene-kit.js';
 import {damp, smoothstep} from './math.js';
 const mat=(c)=>new THREE.MeshStandardMaterial({color:c,roughness:.85,flatShading:true});
 const THEMES={
@@ -55,7 +55,7 @@ export class StadiumScene{
  update(dt,playing=true,view=null){
    this.match=view??this.liveMatch;
    this.environment.update(dt);
-   updateSidelines(this.sidelines,this.match,dt,playing && !this.match.ended && !this.match.pause);
+   updateSidelines(this.sidelines,this.match,dt,playing);
    const live=this.liveMatch, party=live.celebration?.phase==='celebrate'?live.celebration.team:-1;
    this.adverts.update(dt,party>=0?GOAL_ROW:null);
    this.screen.update({teams:this.teams.map(t=>({code:t.code,color:t.shirt})),score:live.score,
@@ -67,6 +67,7 @@ export class StadiumScene{
      posePlayer(this.models[i],this.match.players[i],this.match.ball,this.match.flight,playing?dt:0);
      updateHands(this.models[i],this.match.players[i],this.match.ball,this.camera,playing?dt:0);
    }
+   for(const o of this.sidelines.refs) updateHands(o.model,o.state,null,this.camera,playing?dt:0);
    const b=this.match.ball;
    this.rollAxis.set(b.z-this.ball.position.z,0,this.ball.position.x-b.x);
    const travel=this.rollAxis.length();
@@ -76,13 +77,13 @@ export class StadiumScene{
    }
    this.ball.position.set(b.x,b.y,b.z);
    placeHalo(this,this.match.owner,.08);
- let shot=null;const m=this.match;
- if(m.replay){const dir=m.direction(m.players[m.replay.shooter].team);shot=[[b.x-dir*6,3.6+Math.max(0,b.y-1)*.4,b.z+7],[b.x,b.y+.3,b.z],47]}
- else if(m.celebration){const c=m.celebration,p=m.players[c.scorer],dir=m.direction(c.team);shot=c.phase!=='celebrate'?[[8,42,58],[0,0,0],55]:c.elapsed<.75?[[b.x-dir*8,3.4,b.z+6],[b.x,b.y,b.z],48]:[[p.x+dir*2.7,2.2,p.z+2.9],[p.x,1.3,p.z],45]}
+ let shot=null,blend=2.8,aim=5;const m=this.match,aspect=this.camera.aspect;
+ if(m.replay){const dir=m.direction(m.players[m.replay.shooter].team);shot=[[b.x-dir*6,3.6+Math.max(0,b.y-1)*.4,b.z+7],[b.x,b.y+.3,b.z],47];shot=fitShot(shot,aspect);aim=8}
+ else if(m.celebration){const c=m.celebration,p=m.players[c.scorer],dir=m.direction(c.team);shot=c.phase!=='celebrate'?[[8,42,58],[0,0,0],55]:c.elapsed<.75?[[b.x-dir*8,3.4,b.z+6],[b.x,b.y,b.z],48]:[[p.x+dir*2.7,2.2,p.z+2.9],[p.x,1.3,p.z],45];if(c.phase==='celebrate'){shot=fitShot(shot,aspect,{lift:.4});blend=5;aim=12}}
  else if(this.mode==='tactical')shot=[[.01,118,12],[0,0,0],57];
  else if(this.mode==='follow'){const dir=m.direction(m.owner?.team??m.flight?.from??0);shot=[[b.x-7*dir,6+Math.max(0,b.y-1)*.35,b.z+10],[b.x+dir*.7,b.y+.25,b.z],58]}
  else if(this.mode==='broadcast'){const y=Math.abs(b.x)>33?26:30,ty=Math.max(.65,b.y*.55);shot=[[b.x+5,y,44],[b.x,ty,b.z],THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2*Math.atan(19/Math.hypot(5,y-ty,44-b.z))),27,55)]}
- frameCamera(this,shot,damp(dt,2.8),damp(dt,5))}
+ frameCamera(this,shot,damp(dt,blend),damp(dt,aim))}
  setWeather(id){
    this.weather=id;const w=WEATHER[id];this.environment.setWeather(id);
    this.scene.background.set(w.sky);this.scene.fog.color.set(w.fog);this.scene.fog.far=w.far;

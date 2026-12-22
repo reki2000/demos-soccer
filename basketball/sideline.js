@@ -1,5 +1,6 @@
 import { damp } from '../src/math.js';
-// Additional arena personnel: three moving referees, two coaches and
+import {createReferees} from './referees.js';
+// Additional arena personnel: the officials' crew, two coaches and
 // substitute players seated on twelve individual courtside chairs.
 export function sidelineLayout() {
   const seats=[];
@@ -9,8 +10,7 @@ export function sidelineLayout() {
     {team:0,x:-2.45,z:8.75},
     {team:1,x:2.45,z:8.75}
   ];
-  const referees=[{x:-9,z:-6.8},{x:9,z:6.7},{x:0,z:-6.9}];
-  return {seats,coaches,referees};
+  return {seats,coaches};
 }
 
 export function makeSidelines(world,THREE,squads) {
@@ -63,12 +63,7 @@ export function makeSidelines(world,THREE,squads) {
     actor.userData={mode,arms,baseY:actor.position.y};
     return actor;
   }
-  const refMaterial=new THREE.MeshStandardMaterial({color:0xeeeeea,roughness:.8});
-  const refs=layout.referees.map(r=>{
-    const actor=person({...r,jersey:refMaterial,mode:'ref'});
-    for(const offset of [-.12,0,.12])box(actor,.035,.43,.24,mats.black,offset,1.33,0);
-    return actor;
-  });
+  const crew=createReferees(group);
   const teamMaterials=squads.map(team=>new THREE.MeshStandardMaterial({
     color:team.color,roughness:.8
   }));
@@ -87,14 +82,7 @@ export function makeSidelines(world,THREE,squads) {
     time+=Math.max(0,dt);
     if(match.score[0]!==prior[0] || match.score[1]!==prior[1])cheer=2;
     prior=[...match.score];cheer=Math.max(0,cheer-dt);
-    refs.forEach((ref,i)=>{
-      const destinations=[match.ball.x*.48-5,match.ball.x*.48+5,match.ball.x*.45];
-      const goal=Math.max(-12.1,Math.min(12.1,destinations[i]));
-      ref.position.x+=(goal-ref.position.x)*damp(dt, 1.7);
-      ref.position.y=.035*Math.abs(Math.sin(time*6+i));
-      ref.userData.arms[0].rotation.x=Math.sin(time*5+i)*.2;
-      ref.userData.arms[1].rotation.x=-Math.sin(time*5+i)*.2;
-    });
+    crew.update(match,dt);
     coaches.forEach((coach,i)=>{
       coach.userData.arms[0].rotation.x=cheer>0?-1.65:Math.sin(time*1.2+i)*.12;
       coach.userData.arms[1].rotation.x=cheer>0?-1.25:0;
@@ -104,5 +92,5 @@ export function makeSidelines(world,THREE,squads) {
       actor.userData.arms[0].rotation.x=cheer>0?-1.25:0;
     }
   }
-  return {group,layout,update};
+  return {group,layout,update,officials:crew.officials,call:crew.call};
 }

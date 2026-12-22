@@ -72,6 +72,15 @@ export function setCameraMode(view, mode) {
 }
 
 const shotPosition = new THREE.Vector3(), shotTarget = new THREE.Vector3();
+// A tall, narrow picture (a phone held upright) shows far less to the sides
+// than the framings were made for, so the camera backs away to make up for it.
+// `lift` aims lower there, raising the subject above the cards at the bottom.
+export function fitShot([position, target, fov], aspect, { wanted = 1.3, limit = 2.4, lift = 0 } = {}) {
+  const back = Math.min(limit, Math.max(1, wanted / aspect));
+  return [position.map((v, i) => target[i] + (v - target[i]) * back),
+    aspect < 1 ? [target[0], target[1] - lift * back, target[2]] : target, fov];
+}
+
 // Renders one frame. `shot` is [position, look target, fov] for a scripted
 // camera, eased toward with the given blends; null leaves the orbit in charge.
 export function frameCamera(view, shot, blend, targetBlend = blend) {

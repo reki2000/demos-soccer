@@ -1,9 +1,12 @@
 // Shared behaviour for the controls inside each sport's fullscreen surface.
+import { icon, fillIcons } from './icons.js';
 const $ = id => document.getElementById(id);
 
 // Wires the arena deck plus the camera/speed button groups. Each group keeps
 // aria-pressed and .active on the chosen button, then runs its action.
 export function setupViewControls(actions = {}) {
+  fillIcons();
+  wakeControls($('viewport'));
   const deck = document.querySelector('.arena-controls');
   const summary = deck.querySelector('summary');
   deck.addEventListener('keydown', event => {
@@ -17,6 +20,32 @@ export function setupViewControls(actions = {}) {
     if (deck.open && !deck.contains(event.target)) deck.open = false;
   });
   for (const key of ['camera', 'speed']) bindChoice(key, actions[key]);
+}
+
+// The floating buttons rest slightly dimmed and brighten while in use.
+function wakeControls(viewport) {
+  let timer;
+  const wake = () => {
+    viewport.classList.add('controls-awake');
+    clearTimeout(timer);
+    timer = setTimeout(() => viewport.classList.remove('controls-awake'), 3000);
+  };
+  for (const type of ['pointermove', 'pointerdown', 'focusin']) viewport.addEventListener(type, wake, { passive: true });
+  wake();
+}
+
+// An on/off tile; `onChange` receives the new state.
+export function bindToggle(id, onChange = () => {}) {
+  $(id).addEventListener('click', () => {
+    const on = $(id).getAttribute('aria-pressed') !== 'true';
+    $(id).setAttribute('aria-pressed', String(on));
+    onChange(on);
+  });
+}
+
+function label(id, text) {
+  $(id).setAttribute('aria-label', text);
+  $(id).title = text;
 }
 
 // One click handler per option button of a `data-<key>` group.
@@ -46,29 +75,38 @@ export function bindPlayback(toggle, restart) {
   });
 }
 
-// Both fullscreen buttons toggle the 3D viewport.
-export function bindFullscreen(onError) {
-  const toggle = async () => {
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await $('viewport').requestFullscreen();
-    } catch {
-      onError();
-    }
+// Expands the 3D viewport to the whole screen. Browsers without element
+// fullscreen (iPhone) get the viewport stretched over the page instead.
+export function bindFullscreen() {
+  const viewport = $('viewport');
+  const show = expanded => {
+    viewport.classList.toggle('expanded', expanded);
+    $('fullscreen-inview').firstElementChild.innerHTML = icon(expanded ? 'shrink' : 'expand');
+    label('fullscreen-inview', expanded ? '元の大きさに縮小' : '全画面に拡大');
   };
-  $('fullscreen').addEventListener('click', toggle);
-  $('fullscreen-inview').addEventListener('click', toggle);
+  $('fullscreen-inview').addEventListener('click', async () => {
+    if (document.fullscreenElement) return document.exitFullscreen();
+    if (viewport.classList.contains('expanded')) return show(false);
+    try {
+      await viewport.requestFullscreen();
+    } catch {
+      show(true);
+    }
+  });
+  document.addEventListener('fullscreenchange', () => show(document.fullscreenElement === viewport));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !document.fullscreenElement) show(false);
+  });
 }
 
-// Crowd / voice toggles and the in-view "start audio" button.
-export function bindAudioButtons(audio, isPlaying, {startLabel, onEnabled = () => {}}) {
+// Crowd / voice tiles and the speaker button that switches both together.
+export function bindAudioButtons(audio, isPlaying, {onEnabled = () => {}} = {}) {
   const refresh = () => {
     const crowd = audio.crowdEnabled, voice = audio.commentaryEnabled;
-    $('crowd-toggle').textContent = '効果音 ' + (crowd ? 'ON' : 'OFF');
-    $('voice-toggle').textContent = '実況 ' + (voice ? 'ON' : 'OFF');
     $('crowd-toggle').setAttribute('aria-pressed', String(crowd));
     $('voice-toggle').setAttribute('aria-pressed', String(voice));
-    $('audio-enable-inview').textContent = crowd && voice ? '♪ 音声テスト' : startLabel;
+    $('audio-enable-inview').setAttribute('aria-pressed', String(crowd || voice));
+    label('audio-enable-inview', crowd || voice ? '音声をまとめてオフ' : '音声をまとめてオン');
   };
   audio.onStatus = ({message, state}) => {
     $('audio-status').textContent = message;
@@ -76,6 +114,11 @@ export function bindAudioButtons(audio, isPlaying, {startLabel, onEnabled = () =
     refresh();
   };
   $('audio-enable-inview').addEventListener('click', async () => {
+    if (audio.crowdEnabled || audio.commentaryEnabled) {
+      audio.setCommentary(false);
+      await audio.setCrowd(false);
+      return refresh();
+    }
     // Speech synthesis must be started within the actual user click, before any await.
     const supported = audio.setCommentary(true);
     if (supported) audio.testSpeech();
@@ -116,10 +159,10 @@ export function bindTeamSelects(list, teams, label, onChange) {
 }
 
 export function setPlayButton(playing) {
-  const label = playing ? '一時停止' : '再生';
-  $('play').textContent = playing ? 'Ⅱ' : '▶';
-  $('play').setAttribute('aria-label', label);
-  $('play').title = label + '（Space）';
+  const text = playing ? '一時停止' : '再生';
+  $('play').innerHTML = `<i data-icon>${icon(playing ? 'pause' : 'play')}</i>`;
+  $('play').setAttribute('aria-label', text);
+  $('play').title = text + '（Space）';
 }
 
 // Whole seconds as mm:ss.

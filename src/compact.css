@@ -17,7 +17,7 @@ header .sport-switch a { padding: 8px 10px; }
 .workspace > .match-panel { grid-column: 1 / -1; }
 .workspace > aside { display: block; padding: 0; background: none; border: 0; }
 .panel-bar { height: 35px; padding-inline: 12px; }
-#viewport:not(:fullscreen) { height: clamp(330px, 63vh, 700px); min-height: 0; }
+#viewport:not(.expanded) { height: clamp(330px, 63vh, 700px); min-height: 0; }
 .playback { height: auto; padding: 5px 12px; gap: 8px; }
 #viewport .scoreboard { top: 9px; left: 9px; transform: none; }
 .viewport .scoreboard { height: 41px; }
@@ -28,25 +28,6 @@ header .sport-switch a { padding: 8px 10px; }
 
 summary { cursor: pointer; }
 summary:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
-#viewport .overlay-camera.arena-controls {
-  inset: 9px 9px auto auto;
-  width: auto;
-  padding: 0;
-}
-#viewport .arena-controls[open] { width: min(212px, calc(100% - 18px)); padding: 0 8px 8px; }
-#viewport .arena-controls summary { padding: 8px; font-size: 12px; font-weight: 650; }
-#viewport .arena-controls[open] summary { margin-inline: -8px; }
-#viewport .arena-controls button { min-height: 30px; }
-#viewport .arena-controls .sound-toggle, #viewport .arena-controls [data-camera] { font-size: 11px; }
-#viewport:not(:fullscreen) .inview-fullscreen { display: none; }
-#viewport .arena-controls .audio-status {
-  position: static;
-  max-width: none;
-  margin-top: 6px;
-  padding: 0;
-  background: transparent;
-  font-size: 10px;
-}
 .compact-panel {
   padding: 0;
   border: 1px solid #74877c55;
@@ -74,9 +55,8 @@ summary:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
   body > header, body > .topbar { height: 46px; padding-inline: 9px; }
   header .brand { font-size: 16px; }
   .workspace { grid-template-columns: minmax(0, 1fr); gap: 5px; }
-  #viewport:not(:fullscreen) { height: clamp(320px, 58svh, 480px); }
+  #viewport:not(.expanded) { height: clamp(320px, 58svh, 480px); }
   #viewport .scoreboard { left: 5px; top: 6px; }
-  #viewport .overlay-camera.arena-controls { right: 5px; top: 6px; }
   #viewport #minimap { width: 84px; height: auto; right: 6px; }
   #viewport .player-card { max-width: 58%; min-width: 0; padding: 5px 7px; }
   .playback { padding: 4px 8px; }
@@ -84,19 +64,8 @@ summary:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
 }
 
 @media (max-width: 420px) {
-  #viewport .overlay-camera.arena-controls { top: 50px; }
   #viewport .score-team { padding-inline: 6px; gap: 4px; }
 }
-.overlay-option {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  font-size: 12px;
-  cursor: pointer;
-}
-#viewport:has(#player-overlays:not(:checked)) :is(.player-card, #minimap) { display: none; }
 @media (pointer: coarse) {
-  #viewport .arena-controls button, #viewport .arena-controls summary,
   .playback button, .compact-panel > summary { min-height: 36px; }
 }

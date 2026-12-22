@@ -20,6 +20,8 @@ const SHAPES = {
   fist: { curl: [1.52, 1.55, 1.55, 1.55], thumb: 1.15, spread: .1 },
   point: { curl: [.02, 1.5, 1.55, 1.55], thumb: 1.1, spread: .1 },
   three: { curl: [.02, .02, .03, 1.5], thumb: 1.2, spread: 1.5 },
+  two: { curl: [.02, .02, 1.5, 1.55], thumb: 1.2, spread: 1.6 },
+  four: { curl: [.02, .02, .03, .05], thumb: 1.25, spread: 1.4 },
   grip: { curl: [.30, .28, .30, .34], thumb: .12, spread: 2.1 },
 };
 const MORPHS = Object.keys(SHAPES).slice(1);
@@ -102,6 +104,7 @@ const PALMS = new Set(['airplane', 'cheer', 'highfive', 'hug', 'leap', 'appeal',
 // Which shape, how strongly, and where the palm faces (forearm turn).
 function gesture(model, p, side) {
   const natural = -side * Math.PI / 2, main = side === model.arms[1].side, still = { shape: 'relaxed', weight: 0, turn: natural };
+  if (p.hands?.[side]) return p.hands[side]; // officials spell their signals out
   if (p.fall || p.action === 'dive') return { shape: 'open', weight: 1, turn: natural };
   if (FISTS.has(p.emote)) return { shape: 'fist', weight: 1, turn: p.emote === 'flex' ? 0 : natural };
   if (p.emote === 'three') return main ? { shape: 'three', weight: 1, turn: Math.PI } : still;
