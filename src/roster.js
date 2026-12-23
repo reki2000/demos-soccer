@@ -26,9 +26,6 @@ const namesJa = {
   portugal: ['チアゴ・モレイラ','ディオゴ・コスタ','ゴンサロ・ソウザ','ラファエル・ドゥアルテ','ヌーノ・ペレイラ','ジョアン・メンデス','ミゲル・カルヴァーリョ','アンドレ・ファリア','ペドロ・アゼヴェード','トマス・シルバ','ルイ・テイシェイラ'],
 };
 const skinTones = [0xf0c6a1,0xe1b18d,0xc9946d,0xb47c53,0x996341,0x7c4f33,0x603d29];
-// Players are in their 20s-30s: no grey or silver hair (referees are
-// the exception and get grey hair explicitly in sidelines.js).
-const hairColors = [0x211e1a,0x39291e,0x65452b,0x9b7449,0xc2a56b,0x7a2e1d];
 const cache = new Map();
 
 export function getPlayerProfile(country, slot) {
@@ -48,16 +45,17 @@ export function getPlayerProfile(country, slot) {
     age: 19 + Math.floor(random() * 16),
     foot: random() < .24 ? '左' : '右',
     skin: skinTones[Math.floor(random() * skinTones.length)],
-    hairColor: hairColors[Math.floor(random() * hairColors.length)],
+    hairColor: random(), // keeps the sequence; the face decides below
     hairstyle: HAIRSTYLES[Math.floor(random() * HAIRSTYLES.length)],
     pace: .92 + random() * .16,
     strength: Math.round(60 + (build - .9) * 100),
   };
-  // Face with regional character (eye/brow shapes, iris colour, nose and
+  // Face with regional character (eye/brow shapes, iris and hair colour, nose and
   // lip proportions, coherent skin tone), derived from a separate seed so
   // the traits above stay exactly as they were.
   profile.face = faceFor(COUNTRY_FACE_POOLS[country] ?? COUNTRY_FACE_POOLS.japan, fnv1a(`${key}:face`));
   profile.skin = profile.face.skin;
+  profile.hairColor = profile.face.hair;
   cache.set(key, profile);
   return profile;
 }

@@ -8,8 +8,7 @@ const material = (color, roughness = .8) => new THREE.MeshStandardMaterial({colo
 export const HIP_HEIGHT = .99;
 export const HIP_WIDTH = .095;
 export const FOREARM = .425; // elbow to palm
-const hairColorsB = [0x1b2026, 0x3b2d22, 0x775139, 0x9b7449, 0x7a2e1d]; // athletes are in their 20s-30s: no grey hair
-// Face types (eye/brow shapes, iris, nose/lips, skin) and hairstyles come
+// Face types (eye/brow shapes, iris, nose/lips, skin, hair colour) and hairstyles come
 // from the shared face.js system, same as the soccer squads.
 export function createAthlete(player, team) {
   const group = new THREE.Group();
@@ -25,7 +24,6 @@ export function createAthlete(player, team) {
   const face = faceFor(SQUAD_FACE_POOLS[team.id] ?? SQUAD_FACE_POOLS.tokyo, faceSeed);
   const skin = material(face.skin);
   const look = player.look ?? player.id;
-  const hairColor = hairColorsB[(look * 5 + 2) % hairColorsB.length];
   skin.flatShading = main.flatShading = false;
   // A coach wears a suit, a substitute a warm-up top; players the club jersey.
   const cloth = team.suit ? main : null, sleeve = cloth ?? skin;
@@ -59,7 +57,7 @@ export function createAthlete(player, team) {
   torso.add(head);
   // Imported CC0 head (shared with soccer), morphed by face type.
   buildImportedHead(head, material, {
-    face, skinTone: face.skin, hairColor,
+    face, skinTone: face.skin, hairColor: face.hair,
     hairstyle: HAIRSTYLES[(look * 7 + player.slot * 3) % HAIRSTYLES.length],
     seed: faceSeed, f: 1.02, seat: -.25,
   });
