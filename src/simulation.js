@@ -117,6 +117,56 @@ export class Match {
     this.lastTouchPlayer = this.owner.id;
     this.ball = { x: 0, z: 0, y: .15 };
     this.cooldown = 1.2;
+    this.kicking = { player: this.owner.id, target: this.kickoffMate(team).id, elapsed: 0, phase: 'wait' };
+  }
+
+  // The midfielder just behind the centre circle's middle who gets the first ball.
+  kickoffMate(team) {
+    const places = formations[this.settings[team].formation];
+    return this.onPitch.filter(p => p.team === team && p.slot > 4 && p !== this.starter(team))
+      .sort((a, b) => Math.abs(places[a.slot][1]) + places[a.slot][0] * .1 - Math.abs(places[b.slot][1]) - places[b.slot][0] * .1)[0]
+      ?? this.players[team * 11];
+  }
+
+  // Everyone stays in his own half until the ball has been played, and it is
+  // played back: the starter steps up to it and finds the man behind him.
+  updateKickoff(dt) {
+    const k = this.kicking, p = this.players[k.player], mate = this.players[k.target], dir = this.direction(p.team);
+    k.elapsed += dt;
+    for (const q of this.onPitch) {
+      if (q === p) continue;
+      idleTick(q, dt);
+      if (isDown(q)) continue;
+      this.standDown(q, dt);
+      q.animTime -= dt;
+      this.turnTo(q, this.ball, dt, 3);
+      q.ready = Math.max(q.ready || 0, clamp(1 - distance(q, this.ball) / 30, 0, .7));
+    }
+    const back = Math.atan2(mate.x - this.ball.x, mate.z - this.ball.z);
+    if (k.phase === 'wait') {
+      this.standDown(p, dt);
+      this.turnTo(p, this.ball, dt, 4);
+      if (k.elapsed > 1.3) k.phase = 'step';
+    } else if (k.phase === 'step') {
+      // Beside the ball on the halfway line, side on to his own goal.
+      const beside = { x: -.02 * dir, z: mate.z < 0 ? .38 : -.38 };
+      const ready = this.walkTo(p, beside, 1.7, dt);
+      p.angle += angleDelta(back, p.angle) * damp(dt, distance(p, beside) < .5 ? 10 : 3);
+      if (ready && Math.abs(angleDelta(back, p.angle)) < .25) {
+        k.phase = 'swing';
+        k.elapsed = 0;
+        p.speed = p.running = 0;
+        p.kickPower = 0;
+        this.animateAction(p, 'windup', .22);
+      }
+    } else {
+      p.actionTime = Math.max(0, p.actionTime - dt);
+      p.angle += angleDelta(back, p.angle) * damp(dt, 12);
+      if (k.elapsed < .22) return;
+      const length = distance(mate, this.ball);
+      this.kick(mate, false, false, 18, { x: mate.x, z: mate.z, peak: .16, speed: 11 + length * .15 });
+      this.offside = null;
+    }
   }
 
   // Centre forward, or whoever is left up front.
@@ -157,7 +207,7 @@ export class Match {
   }
 
   dropPlay() {
-    this.owner = this.flight = this.loose = this.duel = this.control = null;
+    this.owner = this.flight = this.loose = this.duel = this.control = this.kicking = null;
     this.setPiece = this.dribble = this.feint = this.strike = this.passing = null;
   }
 
@@ -344,6 +394,10 @@ export class Match {
     }
     this.cooldown -= dt;
     if (this.setPiece) { this.updateSetPiece(dt); return; }
+    if (this.kicking) {
+      if (this.owner?.id === this.kicking.player && Math.hypot(this.ball.x, this.ball.z) < .01) { this.updateKickoff(dt); return; }
+      this.kicking = null;
+    }
     const controlling = this.owner?.team ?? this.flight?.from ?? this.lastTouch;
     if (!this.loose) this.possession[controlling] += dt;
     this.movePlayers(dt, controlling);
@@ -363,7 +417,9 @@ export class Match {
     const p = this.owner, piece = this.setPiece, strike = this.strike;
     if (!p || isDown(p)) return;
     let at = null;
-    if (piece) {
+    if (this.kicking) {
+      if (this.kicking.phase !== 'swing') at = this.players[this.kicking.target];
+    } else if (piece) {
       // Up from the ball until the run-up starts; a throw follows the hands.
       if (piece.phase === 'throw' || piece.phase === 'set' || piece.phase === 'retreat') {
         at = piece.plan === 'pass' ? this.players[piece.target] : { x: p.x + piece.direction.x * 20, z: p.z + piece.direction.z * 20 };
@@ -397,7 +453,9 @@ export class Match {
     const dir = this.direction(p.team);
     let x = (p.slot === 0 ? f[0] : Math.min(-3, f[0] - 12)) * dir;
     const z = f[1] * dir;
-    if (p === this.starter(restartingTeam)) return { x: -.8 * dir, z: 0 };
+    // The taker waits a step behind the ball; his man stands inside the circle.
+    if (p === this.starter(restartingTeam)) return { x: -.7 * dir, z: .6 * dir };
+    if (p.team === restartingTeam && p === this.kickoffMate(restartingTeam)) return { x: -7.2 * dir, z: -5 * dir };
     if (p.team !== restartingTeam && p.slot !== 0 && Math.hypot(x, z) < 9.15) x = -9.5 * dir;
     return { x, z };
   }
@@ -466,11 +524,14 @@ export class Match {
         const b = this.ball, dir = this.direction(c.team);
         rollBall(b, v, dt, .28, 4.5, 1.3);
         b.z = clamp(b.z,-3.55,3.55);
-        const back = 52.5+2.4-.65*clamp(b.y/2.44,0,1)-.11;
-        if (dir*b.x >= back) {
-          b.x = dir*back;
-          v.vx = -dir*Math.abs(v.vx)*.10;
-          v.vz *= .3;
+        // The net gives, takes the pace off the ball and drops it.
+        const deep = dir * b.x - (GOAL_LINE + 2.4 - 1.58 * clamp(b.y / 2.44, 0, 1) - .13);
+        if (deep > 0) {
+          const step = Math.min(dt, 1 / 30);
+          v.vx -= (dir * deep * 700 + v.vx * 24) * step;
+          v.vz *= Math.exp(-9 * step);
+          v.vx = dir * Math.max(-1.2, dir * v.vx);
+          b.x = dir * Math.min(dir * b.x, GOAL_LINE + 3);
         }
       }
       this.updateScorer(c, scorer, dt);

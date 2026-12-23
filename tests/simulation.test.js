@@ -126,7 +126,7 @@ test('formation settings survive reset while all match state resets', () => {
 
 test('players react at separate times and use distinct local roles', () => {
   const m = new Match(() => {}, seededRandom(7));
-  for (let i = 0; i < 120; i++) m.update(1 / 60);
+  for (let i = 0; i < 270; i++) m.update(1 / 60);
   const roles = new Set(m.players.filter(p => p.team === 0).map(p => p.intent.role));
   assert.ok(roles.size >= 3);
   assert.ok(new Set(m.players.map(p => p.decisionIn.toFixed(2))).size > 10);

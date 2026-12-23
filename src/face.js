@@ -140,7 +140,14 @@ function resolveMorph(face, seed) {
   for (const k of ['jaw', 'chin', 'eyeW', 'eyeH', 'browThick', 'noseW', 'noseH', 'lips', 'headW', 'headL']) p[k] += jit(k.length * 131 + k.charCodeAt(0), .03);
   p.eyeGap += jit(7331, .002);
   p.noseLift += jit(7337, .002);
-  p.eyeW = Math.max(.75, Math.min(1, p.eyeW)); // never wider than the model
+  p.eyeW = Math.max(.82, Math.min(1, p.eyeW));
+  // The base model is a stern comic hero: slim the jaw, shorten the chin and
+  // keep the type's character without the scowl.
+  p.jaw = .955 + (p.jaw - 1) * .7;
+  p.chin = .95 + (p.chin - 1) * .6;
+  p.browThick = .55 + p.browThick * .32;
+  p.browAngle *= .45;
+  p.eyeH = Math.max(.78, Math.min(1.08, .3 + p.eyeH * .75));
   return p;
 }
 
@@ -169,6 +176,9 @@ function morphSkin(P, p) {
     }
     const wl = gauss(x, y, z, 0, -.225, 4.235, .07); // mouth / lips
     if (wl > .01) z = 4.235 + (z - 4.235) * (1 + (p.lips - 1) * wl);
+    if (z < 4.22 && y < -.1) z += (4.22 - z) * .22 * clamp01((-y - .1) / .08); // a shorter chin
+    // The nape runs into the neck instead of jutting out over it.
+    if (z < 4.36 && y > .08) y -= (y - .08) * .42 * clamp01((4.36 - z) / .13);
     out[i] = x; out[i + 1] = y; out[i + 2] = z;
   }
   return out;
@@ -190,22 +200,195 @@ function morphHair(P, p, afro) {
     if (afro && z > 4.3) { // extra volume reads as an afro silhouette
       x *= 1.16; y = -.02 + (y + .02) * 1.14; z = 4.3 + (z - 4.3) * 1.22;
     }
-    if (z > 4.49 && z < 4.64 && y < -.15 && Math.abs(x) > .03) { // brow band
-      const side = x >= 0 ? 1 : -1;
-      const bx = side * .11, bz = 4.545;
-      z = bz + (z - bz) * p.browThick + p.browLift;
-      const dx = x - bx, dz = z - bz, a = p.browAngle * side;
-      x = bx + dx * Math.cos(a) - dz * Math.sin(a);
-      z = bz + dx * Math.sin(a) + dz * Math.cos(a);
-      x += side * p.eyeGap; // brows follow the eye spacing
-    }
     out[i] = x; out[i + 1] = y; out[i + 2] = z;
   }
   return out;
 }
 
+// The cut left rags of the model's neck and shoulders on the skin; the head
+// ends under the jaw, where the games' own neck goes in.
+const SKIN_FACES = HEAD_SKIN.i.filter((_, k) => {
+  const first = k - k % 3;
+  return [0, 1, 2].every(c => HEAD_SKIN.p[HEAD_SKIN.i[first + c] * 3 + 2] > 4.1);
+}).concat(chinFaces());
+// It also took the chin: its corners are still there, the faces are not.
+function chinFaces() {
+  const P = HEAD_SKIN.p, corner = (x, y, z) => {
+    let best = 0, near = Infinity;
+    for (let v = 0; v < P.length / 3; v++) {
+      const d = Math.hypot(P[v * 3] - x, P[v * 3 + 2] - 4 - y, -P[v * 3 + 1] - z);
+      if (d < near) { near = d; best = v; }
+    }
+    return best;
+  };
+  return [1, -1].flatMap(side => {
+    const at = { a: [.127, .226, .182], b: [.056, .205, .219], c: [0, .198, .228], d: [.121, .177, .165], e: [.076, .141, .217], f: [0, .133, .231],
+      g: [.069, .136, .160], h: [0, .118, .183], i: [.112, .159, .128], j: [.080, .175, .010], k: [0, .160, .027] };
+    for (const key in at) at[key] = corner(at[key][0] * side, at[key][1], at[key][2]);
+    return ['cfe', 'ceb', 'bea', 'aed', 'fhe', 'hge', 'egd', 'gid', 'hkg', 'kjg', 'gji']
+      .flatMap(face => (side > 0 ? [...face] : [...face].reverse()).map(key => at[key]));
+  });
+}
+// Brows are drawn with the eyes, so the hair parts leave theirs out.
+const isBrow = (P, v) => P[v * 3 + 1] < -.17 && Math.abs(P[v * 3]) < .2 && P[v * 3 + 2] > 4.47 && P[v * 3 + 2] < 4.56;
+const hairFaces = part => part.faces ??= part.i.filter((_, k) => {
+  const first = k - k % 3;
+  return ![0, 1, 2].every(c => isBrow(part.p, part.i[first + c]));
+});
+
+// A rounder skin from the few faces of the model: normals are shared by all
+// corners at one point, and each face is split in four along the curve they
+// describe (Phong tessellation).
+function smoothSkin(P, faces) {
+  const ids = new Map(), points = [], tris = faces.map(v => {
+    const at = [P[v * 3], P[v * 3 + 2] - 4, -P[v * 3 + 1]], key = at.map(n => n.toFixed(3)).join();
+    if (!ids.has(key)) { ids.set(key, points.length); points.push(new THREE.Vector3(...at)); }
+    return ids.get(key);
+  });
+  // The underside of the jaw went with the neck: close it.
+  const open = new Map();
+  for (let i = 0; i < tris.length; i++) {
+    const a = tris[i], b = tris[i % 3 === 2 ? i - 2 : i + 1];
+    if (!open.delete(`${b},${a}`)) open.set(`${a},${b}`, [a, b]);
+  }
+  const rim = [...open.values()].filter(edge => edge.every(v => points[v].y < .27));
+  const palate = points.push(new THREE.Vector3(0, .2, -.03)) - 1;
+  for (const [a, b] of rim) tris.push(b, a, palate);
+  const normalsOf = list => {
+    const normals = points.map(() => new THREE.Vector3()), u = new THREE.Vector3(), w = new THREE.Vector3();
+    for (let i = 0; i < list.length; i += 3) {
+      const [a, b, c] = [list[i], list[i + 1], list[i + 2]];
+      u.subVectors(points[b], points[a]).cross(w.subVectors(points[c], points[a]));
+      for (const v of [a, b, c]) normals[v].add(u);
+    }
+    return normals.map(n => n.normalize());
+  };
+  const normals = normalsOf(tris), middles = new Map();
+  const middle = (a, b) => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    if (!middles.has(key)) {
+      const m = points[a].clone().lerp(points[b], .5), pull = new THREE.Vector3();
+      for (const v of [a, b]) pull.addScaledVector(normals[v], normals[v].dot(points[v].clone().sub(m)) / 2);
+      middles.set(key, points.push(m.addScaledVector(pull, .7)) - 1);
+    }
+    return middles.get(key);
+  };
+  const fine = [];
+  for (let i = 0; i < tris.length; i += 3) {
+    const [a, b, c] = [tris[i], tris[i + 1], tris[i + 2]], ab = middle(a, b), bc = middle(b, c), ca = middle(c, a);
+    fine.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+  }
+  const g = new THREE.BufferGeometry();
+  const smooth = normalsOf(fine);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(points.flatMap(p => p.toArray()), 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(smooth.flatMap(n => n.toArray()), 3));
+  g.setIndex(fine);
+  return g;
+}
+
+// How far forward the face reaches at a point seen from the front.
+function faceDepth(geometry) {
+  const p = geometry.attributes.position.array, index = geometry.index.array, tris = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const t = [index[i], index[i + 1], index[i + 2]].flatMap(v => [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]]);
+    if (t[2] > .1 && t[5] > .1 && t[8] > .1) tris.push(t);
+  }
+  return (x, y) => {
+    let depth = -Infinity;
+    for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of tris) {
+      const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+      if (Math.abs(d) < 1e-9) continue;
+      const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d, v = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d;
+      if (u >= -.001 && v >= -.001 && u + v <= 1.001) depth = Math.max(depth, u * az + v * bz + (1 - u - v) * cz);
+    }
+    return depth;
+  };
+}
+
+// A patch lying on the face between two curves; `at(t, s)` gives the point,
+// t running from left to right and s from the lower to the upper edge.
+function patch(columns, rows, at) {
+  const position = [], normal = [], index = [];
+  for (let r = 0; r <= rows; r++) for (let c = 0; c <= columns; c++) {
+    const [x, y, z] = at(c / columns, r / rows), n = new THREE.Vector3(x * 1.6, 0, 1).normalize();
+    position.push(x, y, z); normal.push(n.x, n.y, n.z);
+    if (r && c) {
+      const i = r * (columns + 1) + c, below = i - columns - 1;
+      index.push(below - 1, below, i, below - 1, i, i - 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  g.setIndex(index);
+  return g;
+}
+
+// Eyes, lids, brows and mouth, as geometry per colour. The white is an almond
+// lying in the socket; iris and pupil end at the lids.
+function faceFeatures(p, depth, seed, detail = 1) {
+  const cx = .108 + p.eyeGap * .35, cy = .462, half = .049 * p.eyeW * (.94 + hash(seed + 777) % 1000 / 1000 * .12);
+  const tall = .031 * p.eyeH, n = k => Math.max(3, Math.round(k * detail));
+  const parts = { white: [], iris: [], pupil: [], line: [], brow: [], lips: [] };
+  for (const side of [-1, 1]) {
+    const inner = depth(side * (cx - half), cy), outer = depth(side * (cx + half), cy);
+    // u and v run from -1 to 1 across the eye, u towards the temple.
+    const upper = u => tall * Math.pow(Math.max(0, 1 - u * u), .62) + .004 * u, lower = u => -tall * .78 * Math.pow(Math.max(0, 1 - u * u), .75) + .004 * u;
+    const point = (u, y, lift) => {
+      const x = side * (cx + u * half), rest = inner + (outer - inner) * (u + 1) / 2 + .010 * (1 - u * u);
+      return [x, cy + y, Math.max(rest, Math.max(depth(x, cy + y), 0) + .001) + lift];
+    };
+    const u = t => side * (t * 2 - 1);
+    parts.white.push(patch(n(12), 2, (t, s) => point(u(t), lower(u(t)) + (upper(u(t)) - lower(u(t))) * s, .002)));
+    const disc = (r, lift) => patch(n(10), 2, (t, s) => {
+      const a = (t * 2 - 1) * Math.PI / 2, dx = Math.sin(a) * r, dy = Math.cos(a) * r, at = side * dx / half;
+      const top = Math.min(upper(at), .002 + dy), bottom = Math.max(lower(at), .002 - dy);
+      return point(at, bottom + (top - bottom) * s, lift);
+    });
+    parts.iris.push(disc(.0245, .005));
+    parts.pupil.push(disc(.0115, .008));
+    parts.line.push(patch(n(12), 1, (t, s) => { const v = u(t) * 1.04; return point(v, upper(Math.max(-1, Math.min(1, v))) - .002 + s * (.006 + .003 * (v + 1)), .007); }));
+    const slope = p.browAngle * .5, thick = .011 * p.browThick;
+    parts.brow.push(patch(n(8), 1, (t, s) => {
+      const v = u(t), x = side * (cx + .004 + v * .058), y = cy + .061 + p.browLift + .009 * (1 - v * v) - slope * v * .058 - .004 * v;
+      const h = y + (s - .5) * 2 * thick * (v > 0 ? 1 - .55 * v : 1);
+      return [x, h, Math.max(depth(x, h), .15) + .006];
+    }));
+  }
+  // Corners slightly up: a face at rest, not a scowl.
+  const wide = .058, my = .262;
+  const mouth = (from, to, lift) => patch(n(12), 1, (t, s) => {
+    const v = t * 2 - 1, x = v * wide, y = my + .010 * v * v + (from + (to - from) * s) * (1 - v * v) * p.lips;
+    return [x, y, Math.max(depth(x, y), .15) + lift];
+  });
+  parts.lips.push(mouth(-.017, .013, .004));
+  parts.line.push(mouth(-.0025, .0015, .006));
+  return Object.fromEntries(Object.entries(parts).map(([name, list]) => [name, mergeParts(list)]));
+}
+
+// A neck from the collar into the skull: oval, a little wider at the base.
+// Each ring is [y, z, half width, half depth].
+export function addNeck(parent, material, rings) {
+  const position = [], index = [], sides = 14;
+  rings.forEach(([y, z, rx, rz], r) => {
+    for (let k = 0; k <= sides; k++) {
+      const a = k / sides * Math.PI * 2;
+      position.push(Math.sin(a) * rx, y, z + Math.cos(a) * rz);
+      if (r && k) { const i = r * (sides + 1) + k, below = i - sides - 1; index.push(below - 1, below, i, below - 1, i, i - 1); }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const neck = new THREE.Mesh(g, material);
+  neck.castShadow = neck.receiveShadow = true;
+  parent.add(neck);
+  return neck;
+}
+
 // Source space (z up, face towards -y) -> head-group space (y up, face +z).
-function partGeometry(part, morphed) {
+function partGeometry(part, morphed, faces = hairFaces(part)) {
   const g = new THREE.BufferGeometry();
   const N = part.n, p2 = new Float32Array(morphed.length), n2 = new Float32Array(N.length);
   for (let i = 0; i < morphed.length; i += 3) {
@@ -214,7 +397,7 @@ function partGeometry(part, morphed) {
   }
   g.setAttribute('position', new THREE.BufferAttribute(p2, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(n2, 3));
-  g.setIndex(part.i);
+  g.setIndex(faces);
   return g;
 }
 
@@ -286,9 +469,9 @@ export function buildImportedHead(head, material, { face, skinTone, hairColor, h
   const plugGeo = new THREE.SphereGeometry(.5, 8, 6);
   const linerGeo = new THREE.SphereGeometry(.5, 12, 9);
   const skinHigh = new THREE.Mesh(mergeParts([
-    partGeometry(HEAD_SKIN, skinP),
-    prim(plugGeo, .075, .108, .06, -.108, .467, .185),
-    prim(plugGeo, .075, .108, .06, .108, .467, .185),
+    smoothSkin(skinP, SKIN_FACES),
+    prim(plugGeo, .080, .085, .05, -.108, .455, .178),
+    prim(plugGeo, .080, .085, .05, .108, .455, .178),
     prim(linerGeo, .30, .42, .30, 0, .40, -.005),
     prim(linerGeo, .316, .17, .304, 0, .445, -.002),
   ]), skinMat);
@@ -317,43 +500,24 @@ export function buildImportedHead(head, material, { face, skinTone, hairColor, h
     partGeometry(topPart, topP),
   ]), hairMat);
   hairHigh.castShadow = true;
-  // Subtle anime-deformed eyes instead of the model's black discs: an
-  // off-white oval backing, an iris oval in the face type's colour and
-  // a small pupil. Width follows the eye morph (never wider than the
-  // model's own eyes) and the whole eye follows the eye spacing. The
-  // two eyes are merged into one mesh per layer.
-  const eyeWhite = smooth(0xddd3bf); eyeWhite.side = THREE.DoubleSide;
-  const eyeIris = smooth(face?.iris ?? 0x2a1a10); eyeIris.side = THREE.DoubleSide;
-  const eyePupil = smooth(0x14100e); eyePupil.side = THREE.DoubleSide;
-  // The white's width also varies per player (+/-15% by seed), on top
-  // of the type's eye width; iris and pupil scale with the white.
-  const wW = .064 * p.eyeW * (.85 + (hash(seed + 777) % 1000) / 1000 * .3);
-  const wH = .057 * p.eyeH;
-  const eyeLayer = (w, h, z) => mergeParts([-1, 1].map(side => {
-    const m = new THREE.Matrix4().makeTranslation(side * (.108 + p.eyeGap), .467, 0)
-      .multiply(new THREE.Matrix4().makeRotationY(side * .16))
-      .multiply(new THREE.Matrix4().makeTranslation(0, 0, z))
-      .multiply(new THREE.Matrix4().makeScale(w, h, 1));
-    const g = new THREE.CircleGeometry(.5, 20);
-    g.applyMatrix4(m);
-    return g;
-  }));
+  const tint = (color, by) => new THREE.Color(color).multiply(new THREE.Color(by)).getHex();
+  const colors = { white: 0xffffff, iris: face?.iris ?? 0x3a2417, pupil: 0x0c0a09, line: tint(skinTone, 0x5a3a34), brow: hairColor, lips: tint(skinTone, 0xe0a49c) };
+  const paints = Object.fromEntries(Object.entries(colors).map(([name, color]) => [name, smooth(color)]));
+  const paint = features => Object.entries(features).map(([name, geometry]) => new THREE.Mesh(geometry, paints[name]));
+  const depth = faceDepth(skinHigh.geometry);
   const high = new THREE.Group();
-  high.add(skinHigh, hairHigh,
-    new THREE.Mesh(eyeLayer(wW, wH, .222), eyeWhite),
-    new THREE.Mesh(eyeLayer(wW * .744, wH * 1.065, .228), eyeIris),
-    new THREE.Mesh(eyeLayer(wW * .334, wH * .544, .233), eyePupil));
-  // Low LOD: the same morphed skin and hair, without plugs, liners or
-  // eyes (merged or not, none of them read at distance).
+  high.add(skinHigh, ...paint(faceFeatures(p, depth, seed)), hairHigh);
+  // Low LOD: the same morphed skin and hair, without plugs or
+  // liners, and coarse eyes: a long lens still shows them.
   const low = new THREE.Group();
-  const skinLow = new THREE.Mesh(partGeometry(HEAD_SKIN, skinP), skinMat);
+  const skinLow = new THREE.Mesh(partGeometry(HEAD_SKIN, skinP, SKIN_FACES), skinMat);
   skinLow.castShadow = true;
   const hairLow = new THREE.Mesh(mergeParts([
     partGeometry(HEAD_HAIR.casual, underP),
     partGeometry(topPart, topP),
   ]), hairMat);
   hairLow.castShadow = true;
-  low.add(skinLow, hairLow);
+  low.add(skinLow, ...paint(faceFeatures(p, depth, seed, .3)), hairLow);
   const lod = new THREE.LOD();
   lod.addLevel(high, 0);
   lod.addLevel(low, 20);
