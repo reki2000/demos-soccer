@@ -3,7 +3,7 @@ import {keeperArmScale} from './keeper.js';
 import * as THREE from 'three';
 import { addMesh as mesh, disposeObject } from './scene-kit.js';
 import { getPlayerProfile } from './roster.js';
-import { buildImportedHead } from './face.js';
+import { buildImportedHead, addNeck } from './face.js';
 import { fnv1a } from './seeded.js';
 import { addHand } from './hands.js';
 import { shirtTexture } from './kits.js';
@@ -77,12 +77,10 @@ export function createPlayer(p, team) {
     [.28, .173], [.39, .204], [.46, .212], [.49, .19], [.53, .098], [.54, .07]],
     .63, body);
   shapedSegment(torso, [[.132, .157], [.153, .156]], .64, trim);
-  shapedSegment(torso, [[.525, .104], [.545, .078], [.548, .067]], .84, trim);
-  const head = joint(torso, 0, .72);
-  // The imported head is cut at the jaw line; a slim neck cylinder on
-  // the torso bridges the collar to the jaw (the model's own long,
-  // slanted neck looked wrong against the stylised body).
-  mesh(torso, new THREE.CylinderGeometry(.05, .05, .16, 8), skin, 0, .60, -.04);
+  shapedSegment(torso, [[.52, .106], [.545, .084], [.55, .07]], .86, trim);
+  const head = joint(torso, 0, .715, .034);
+  // From inside the collar to under the skull, behind the jaw.
+  addNeck(torso, skin, [[.50, -.006, .066, .056], [.56, -.008, .057, .052], [.61, -.010, .054, .054], [.68, -.006, .055, .064]]);
   addHead(head, profile);
   const keeper=p.slot===0 && !p.role;
   const legScale=keeper?1:.96+.014*(p.slot%6);

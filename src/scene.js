@@ -1,4 +1,4 @@
-import {createGoalNet} from './goal-net.js';
+import {GoalNet} from './goal-net.js';
 import { createMatchBall } from './match-ball.js';
 import { createPitchMarkings } from './pitch-markings.js';
 import {createStandShell} from './stand-shell.js';
@@ -28,7 +28,7 @@ export class StadiumScene{
  constructor(container,match,teams){this.match=match;this.liveMatch=match;this.teams=teams;initView(this,container,{sky:0xafc3c1,fog:[150,650],pixelRatio:1.75,exposure:1.25,fov:47,near:.2,far:1800,position:[-7,6,10],orbit:{minDistance:14,maxDistance:180,maxPolarAngle:Math.PI/2-.06},halo:[.8,1,32,0xdafa88]});this.director=new Director();this.lens=new FocusBlur();this.ambient=new THREE.HemisphereLight(0xdceff5,0x526742,2.6);this.scene.add(this.ambient);this.sun=new THREE.DirectionalLight(0xffeed4,3.3);this.sun.position.set(-45,90,30);this.sun.castShadow=true;this.sun.shadow.mapSize.set(2048,2048);Object.assign(this.sun.shadow.camera,{left:-90,right:90,top:90,bottom:-90,far:230});this.sun.shadow.bias=-.001;this.scene.add(this.sun);this.world=new THREE.Group();this.scene.add(this.world);this.textures=createSurfaceTextures(this.renderer);this.environment=new StadiumEnvironment(this.scene,this.textures);this.weather='sunny';this.makeField();this.makeDressing();this.stands=new THREE.Group();this.world.add(this.stands);this.setStadium('tokyo');this.playerGroup=new THREE.Group();this.scene.add(this.playerGroup);this.makePlayers();this.ball=createMatchBall();this.scene.add(this.ball);this.rollAxis=new THREE.Vector3()}
  mesh(geo,material,parent,x,y,z){return addMesh(parent,geo,material,x,y,z)}
  box(w,h,d,c,parent,x,y,z){return this.mesh(new THREE.BoxGeometry(w,h,d),typeof c==='number'?mat(c):c,parent,x,y,z)}
- makeField(){this.box(126,.8,90,0x596c59,this.world,0,-.65,0);this.box(124,.18,85,0x477e45,this.world,0,-.1,0);for(let i=0;i<20;i++)this.box(5.25,.08,68,new THREE.MeshStandardMaterial({color:i%2?0x568b4c:0x63994f,map:this.textures.grass,bumpMap:this.textures.grass,bumpScale:.025,roughness:.94}),this.world,-49.875+i*5.25,0,0);this.world.add(createPitchMarkings());for(const dir of [-1,1]){const goal=new THREE.Group();this.world.add(goal);for(const z of [-3.66,3.66]){this.mesh(new THREE.CylinderGeometry(.06,.06,2.44,16),mat(0xfafaf1),goal,dir*52.5,1.22,z)}const bar=this.mesh(new THREE.CylinderGeometry(.06,.06,7.44,16),mat(0xfafaf1),goal,dir*52.5,2.44,0);bar.rotation.x=Math.PI/2;goal.add(createGoalNet(dir));for(const z of [-34,34]){this.mesh(new THREE.CylinderGeometry(.04,.04,1.7,5),mat(0xffffff),this.world,dir*52.5,.85,z);this.box(.7,.45,.025,0xecd777,this.world,dir*52.5+.35,1.45,z)}}
+ makeField(){this.box(126,.8,90,0x596c59,this.world,0,-.65,0);this.box(124,.18,85,0x477e45,this.world,0,-.1,0);for(let i=0;i<20;i++)this.box(5.25,.08,68,new THREE.MeshStandardMaterial({color:i%2?0x568b4c:0x63994f,map:this.textures.grass,bumpMap:this.textures.grass,bumpScale:.025,roughness:.94}),this.world,-49.875+i*5.25,0,0);this.world.add(createPitchMarkings());this.nets=[-1,1].map(dir=>new GoalNet(dir));for(const net of this.nets)this.world.add(net.group);for(const dir of [-1,1]){for(const z of [-34,34]){this.mesh(new THREE.CylinderGeometry(.04,.04,1.7,5),mat(0xffffff),this.world,dir*52.5,.85,z);this.box(.7,.45,.025,0xecd777,this.world,dir*52.5+.35,1.45,z)}}
  }
  // Boards and screens outlive a change of ground, so they sit in the world.
  makeDressing(){
@@ -87,6 +87,7 @@ export class StadiumScene{
      this.ball.rotateOnWorldAxis(this.rollAxis.normalize(),spin);
    }
    this.ball.position.set(b.x,b.y,b.z);
+   if(playing)for(const net of this.nets)net.update(dt,b);
    placeHalo(this,this.match.owner,.08);
  const m=this.match,camera=this.camera;
  const plan=this.director.choose(m,this.mode,this.sidelines.refs[0].state);

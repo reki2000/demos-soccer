@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {addMesh as mesh} from '../src/scene-kit.js';
 import {addHand} from '../src/hands.js';
 import {shirtTexture} from '../src/kits.js';
-import {buildImportedHead, faceFor, SQUAD_FACE_POOLS, HAIRSTYLES} from '../src/face.js';
+import {buildImportedHead, addNeck, faceFor, SQUAD_FACE_POOLS, HAIRSTYLES} from '../src/face.js';
 
 const material = (color, roughness = .8) => new THREE.MeshStandardMaterial({color, roughness, flatShading: true});
 export const HIP_HEIGHT = .99;
@@ -52,10 +52,8 @@ export function createAthlete(player, team) {
   // Neckline in the trim colour.
   mesh(torso,new THREE.CylinderGeometry(.088,.098,.045,8),trim,0,.585,-.045)
     .scale.set(1,1,.9);
-  // The imported head is cut at the jaw line; a slim neck cylinder on
-  // the torso bridges the jersey to the jaw (the model's own long,
-  // slanted neck looked wrong against the stylised body).
-  mesh(torso, new THREE.CylinderGeometry(.05, .05, .19, 8), skin, 0, .695, -.045);
+  // From inside the neckline to under the skull, behind the jaw.
+  addNeck(torso, skin, [[.56, -.035, .080, .066], [.63, -.040, .063, .056], [.68, -.043, .057, .057], [.76, -.040, .057, .066]]);
   const head = new THREE.Group();
   head.position.set(0, .83, 0);
   torso.add(head);
