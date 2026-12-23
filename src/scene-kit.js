@@ -55,6 +55,7 @@ export function placeHalo(view, owner, y) {
 export function disposeObject(obj, maps = false) {
   obj.traverse(o => {
     o.geometry?.dispose();
+    o.skeleton?.dispose();
     for (const m of [o.material ?? []].flat()) { if (maps) m.map?.dispose(); m.dispose(); }
   });
   obj.removeFromParent();
@@ -100,4 +101,25 @@ export function frameCamera(view, shot, blend, targetBlend = blend, focus = null
     if (focus) view.focusDistance = Math.max(1, view.camera.position.distanceTo(shotTarget.set(...focus)));
     lens.render(view.renderer, view.scene, view.camera, view.focusDistance);
   } else view.renderer.render(view.scene, view.camera);
+}
+
+// Trades sharpness for fluency on slow devices: when most frames of a while
+// take too long, fewer pixels are drawn. If that does not help (the display
+// itself is slow, or something else is), the full picture comes back.
+const WHILE = 60, SLOW = 1 / 42, FEWEST = .8;
+export function easeResolution(view, dt) {
+  const load = view.load ??= { times: [], full: view.renderer.getPixelRatio(), before: 0, done: false };
+  if (load.done || !(dt > 0)) return;
+  load.times.push(dt);
+  if (load.times.length < WHILE) return;
+  const typical = load.times.sort((a, b) => a - b)[WHILE >> 1], ratio = view.renderer.getPixelRatio();
+  load.times = [];
+  if (load.before && typical > load.before * .93) {
+    load.done = true;
+    view.renderer.setPixelRatio(load.previous);
+  } else if (typical > SLOW && ratio > FEWEST) {
+    load.before = typical;
+    load.previous = ratio;
+    view.renderer.setPixelRatio(Math.max(FEWEST, ratio * .8));
+  } else load.before = 0;
 }

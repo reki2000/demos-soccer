@@ -130,7 +130,11 @@ export function updateHands(model, p, ball, camera, dt, { radius = .11, reach = 
     const { mesh, plain, side } = hand;
     if (mesh.visible !== near) {
       mesh.visible = near;
-      for (const part of plain) part.visible = !near;
+      for (const part of plain) {
+        part.visible = !near;
+        // Part of a fused body: it folds away with its joint.
+        if (part.userData.size) near ? part.scale.setScalar(0) : part.scale.copy(part.userData.size);
+      }
     }
     if (!near) continue;
     let { shape, weight, turn } = gesture(model, p, side);

@@ -14,8 +14,9 @@ import {ScoreScreen} from './score-screen.js';
 import {createSupporters, createSeats, createBoards, createScreens, createMasts} from './venue.js';
 import {formatClock} from './view-controls.js';
 import {updateHands} from './hands.js';
+import {fuseModel} from './fuse.js';
 import {createPlayer, posePlayer, disposePlayer} from './player.js';
-import {addMesh,setCameraMode,initView,placeHalo,frameCamera,fitShot,disposeObject} from './scene-kit.js';
+import {addMesh,setCameraMode,initView,placeHalo,frameCamera,fitShot,disposeObject,easeResolution} from './scene-kit.js';
 import {damp, smoothstep} from './math.js';
 const mat=(c)=>new THREE.MeshStandardMaterial({color:c,roughness:.85,flatShading:true});
 const THEMES={
@@ -52,13 +53,14 @@ export class StadiumScene{
    this.sidelines=createSidelines(this.teams);this.scene.add(this.sidelines.group);
    for(const model of this.models ?? []) disposePlayer(model);
    this.models = this.match.players.map(p => {
-     const model = createPlayer(p, this.teams[p.team]);
+     const model = fuseModel(createPlayer(p, this.teams[p.team]));
      this.playerGroup.add(model.g);
      return model;
    });
  }
  update(dt,playing=true,view=null){
    this.match=view??this.liveMatch;
+   easeResolution(this,dt);
    this.environment.update(dt);
    updateSidelines(this.sidelines,this.match,dt,playing);
    const live=this.liveMatch, party=live.celebration?.phase==='celebrate'?live.celebration.team:-1;
