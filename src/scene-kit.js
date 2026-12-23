@@ -83,7 +83,8 @@ export function fitShot([position, target, fov], aspect, { wanted = 1.3, limit =
 
 // Renders one frame. `shot` is [position, look target, fov] for a scripted
 // camera, eased toward with the given blends; null leaves the orbit in charge.
-export function frameCamera(view, shot, blend, targetBlend = blend) {
+// `focus`, a point, softens everything nearer or farther (needs view.lens).
+export function frameCamera(view, shot, blend, targetBlend = blend, focus = null) {
   if (!shot) view.controls.update();
   else {
     const [position, target, fov] = shot, camera = view.camera;
@@ -93,5 +94,10 @@ export function frameCamera(view, shot, blend, targetBlend = blend) {
     camera.fov = THREE.MathUtils.lerp(camera.fov, fov, blend);
     camera.updateProjectionMatrix();
   }
-  view.renderer.render(view.scene, view.camera);
+  const lens = view.lens;
+  if (lens) lens.amount = focus ? Math.min(1, blend >= 1 ? 1 : lens.amount + blend) : Math.max(0, blend >= 1 ? 0 : lens.amount - blend);
+  if (lens?.amount > .02) {
+    if (focus) view.focusDistance = Math.max(1, view.camera.position.distanceTo(shotTarget.set(...focus)));
+    lens.render(view.renderer, view.scene, view.camera, view.focusDistance);
+  } else view.renderer.render(view.scene, view.camera);
 }

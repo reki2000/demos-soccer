@@ -30,7 +30,8 @@ const MESSAGES = [
 // Atlas rows: every sponsor's name, every sponsor's slogan, the messages.
 const SLOGANS = SPONSORS.length;
 export const GOAL_ROW = SPONSORS.length * 2, ROAR_ROW = GOAL_ROW + 1;
-const ROWS = GOAL_ROW + MESSAGES.length;
+export const TEAM_ROW = GOAL_ROW + MESSAGES.length; // one per side, repainted for the teams
+const ROWS = TEAM_ROW + 2;
 export const AD_ASPECT = 8;
 
 function paint(ctx, ad, y, width, height) {
@@ -184,6 +185,22 @@ export class Adverts {
     });
     MESSAGES.forEach((ad, i) => paint(ctx, ad, (GOAL_ROW + i) * row, canvas.width, row));
     this.texture = this.skin(new THREE.CanvasTexture(canvas), anisotropy);
+    this.canvas = canvas;
+  }
+
+  // Each side's own goal board: shirt colour, country, bars of the shorts.
+  setTeams(teams) {
+    if (!this.canvas) return;
+    const ctx = this.canvas.getContext('2d'), width = this.canvas.width, row = width / AD_ASPECT;
+    teams.forEach((team, i) => {
+      const y = (TEAM_ROW + i) * row, css = c => '#' + c.toString(16).padStart(6, '0');
+      const bright = (team.shirt >> 16) * .3 + (team.shirt >> 8 & 255) * .59 + (team.shirt & 255) * .11 > 150;
+      paint(ctx, { name: `GOAL! ${team.english}`, bg: css(team.shirt), to: css(team.shirt), fg: bright ? '#14202c' : '#ffffff' }, y, width, row);
+      ctx.fillStyle = css(team.shorts);
+      ctx.fillRect(0, y, width, row * .09);
+      ctx.fillRect(0, y + row * .91, width, row * .09);
+    });
+    this.texture.needsUpdate = true;
   }
 
   skin(texture, anisotropy) {

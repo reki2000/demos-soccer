@@ -54,6 +54,32 @@ export function poseEmote(model, p, run) {
       torso.rotation.x += .20 * on;
       toward(head, 'y', .55, on);
       break;
+    case 'piggyback': { // on a team-mate's back: arms round the neck, legs round the waist
+      for (let i = 0; i < 2; i++) {
+        poseArm(arms[i], -1.35, -.10, i ? -.75 : -.55, on);
+        toward(model.legs[i].hip, 'x', -1.15, on);
+        toward(model.legs[i].hip, 'z', arms[i].side * .42, on);
+        toward(model.legs[i].knee, 'x', 1.25, on);
+        toward(model.legs[i].ankle, 'x', .35, on);
+      }
+      toward(torso, 'x', .22, on);
+      toward(head, 'x', -.30 + beat * .05, on);
+      head.rotation.y += .25 * on;
+      break;
+    }
+    case 'heart': { // a heart made of both hands, held out to the crowd
+      const sway = Math.sin(t * 2.2) * .03;
+      for (const arm of arms) placeHand(model, arm, arm.side * .045 + sway, .62, .34, on);
+      toward(head, 'x', -.12, on);
+      break;
+    }
+    case 'badge': { // tugs at the badge, the other fist in the air
+      const tug = .03 * smoothstep(Math.sin(t * 6));
+      placeHand(model, arms[0], .06, .36, .17 + tug, on);
+      poseArm(arms[1], -2.55 + beat * .16, .25, -.35, on);
+      toward(head, 'x', -.22, on);
+      break;
+    }
     case 'handsOnHead':
       torso.rotation.x += .06 * on;
       toward(head, 'x', .18, on);

@@ -6,6 +6,7 @@ import { getPlayerProfile } from './roster.js';
 import { buildImportedHead } from './face.js';
 import { fnv1a } from './seeded.js';
 import { addHand } from './hands.js';
+import { shirtTexture } from './kits.js';
 export { posePlayer } from './player-pose.js';
 
 const material = color => new THREE.MeshStandardMaterial({ color, roughness: .85, flatShading: true });
@@ -59,6 +60,9 @@ export function createPlayer(p, team) {
   const profile = p.profile ?? getPlayerProfile(team.id, p.role ? p.id % 18 : p.slot);
   const kit = material(p.slot === 0 ? (p.team === 0 ? 0xef8050 : 0x62c4b5) : team.shirt);
   if (team.stripes && typeof document !== 'undefined') kit.map = stripes();
+  // The body of the shirt carries the pattern, the sleeves stay plain.
+  const body = kit.clone(), pattern = p.slot === 0 || p.role ? null : shirtTexture(team);
+  if (pattern) { body.map = pattern; body.color.set(0xffffff); }
   const shorts = material(p.slot === 0 ? 0x283b34 : team.shorts);
   const skin = material(profile.skin);
   const sock = material(p.slot === 0 ? 0x364c3b : team.shirt);
@@ -68,10 +72,10 @@ export function createPlayer(p, team) {
   pelvis.scale.x = profile.build;
   segment(pelvis, .165, .175, .18, shorts, .035).scale.z = .62;
   const torso = joint(pelvis, 0, .08);
-  kit.flatShading = sock.flatShading = skin.flatShading = false;
+  body.flatShading = kit.flatShading = sock.flatShading = skin.flatShading = false;
   shapedSegment(torso, [[.01, 0], [.01, .168], [.06, .171], [.15, .153],
     [.28, .173], [.39, .204], [.46, .212], [.49, .19], [.53, .098], [.54, .07]],
-    .63, kit);
+    .63, body);
   shapedSegment(torso, [[.132, .157], [.153, .156]], .64, trim);
   shapedSegment(torso, [[.525, .104], [.545, .078], [.548, .067]], .84, trim);
   const head = joint(torso, 0, .72);
@@ -131,6 +135,8 @@ export function createPlayer(p, team) {
     const number = mesh(torso, new THREE.PlaneGeometry(.23, .25),
       new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true }), 0, .30, -.128);
     number.rotation.y = Math.PI;
+    // A smaller number on the chest, on the wearer's right.
+    mesh(torso, new THREE.PlaneGeometry(.115, .125), number.material, -.066, .365, .131).rotation.set(-.10, -.30, 0);
   }
   const heightScale = profile.height / 195.5;
   g.scale.setScalar(heightScale);

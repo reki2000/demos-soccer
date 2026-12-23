@@ -1,5 +1,6 @@
 import { announcerName, createPicker, fillTemplate } from './announcer-name.js';
 import { COMMENTARY_BANK } from './commentary-lines.js';
+import { RULES_BANK } from './commentary-rules.js';
 import { ANALYSIS_BANK } from './commentary-analysis.js';
 import { playerPosition } from './roster.js';
 
@@ -11,6 +12,8 @@ const EVENT_CATEGORIES = {
   'CORNER KICK': ['corner', 80], 'THROW IN': ['throwIn', 80], FOUL: ['foul', 85],
   'HALF TIME': ['halftime', 90], 'SECOND HALF': ['secondHalf', 90], 'FULL TIME': ['fulltime', 100],
   HEADER: ['headerPass', 60], 'CHEST CONTROL': ['chest', 40], 'HEAVY TOUCH': ['heavyTouch', 60],
+  OFFSIDE: ['offside', 85], 'YELLOW CARD': ['yellowCard', 86], 'RED CARD': ['redCard', 95], PENALTY: ['penalty', 95],
+  'VAR CHECK': ['varCheck', 96], 'NO GOAL': ['noGoal', 100],
 };
 
 export class Commentary {
@@ -51,7 +54,7 @@ export class Commentary {
 
   context(match, teams) {
     const player = match.celebration ? match.players[match.celebration.scorer]
-      : match.owner ?? (match.flight ? match.players[match.flight.passer] : null)
+      : match.restart?.focus != null ? match.players[match.restart.focus] : match.owner ?? (match.flight ? match.players[match.flight.passer] : null)
         ?? match.players[match.lastTouchPlayer];
     const team = match.celebration?.team ?? match.restart?.team ?? match.setPiece?.team ?? player?.team ?? 0;
     const receiver = match.flight?.target != null ? match.players[match.flight.target] : null;
@@ -108,7 +111,7 @@ export class Commentary {
   }
 
   show(item) {
-    const lines = COMMENTARY_BANK[item.category];
+    const lines = COMMENTARY_BANK[item.category] ?? RULES_BANK[item.category];
     // Avoid recently used lines and the same opening (ids come in fives) on consecutive calls.
     const line = lines[this.pick(item.category, lines.length, i => Math.floor(Number(lines[i].id.split('-').at(-1)) / 5))];
     const text = fillTemplate(line.text, item.context);

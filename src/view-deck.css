@@ -78,3 +78,16 @@ body:has(#viewport.expanded:not(:fullscreen)) { overflow: hidden; }
   #viewport.expanded #event-toast.score-event { top: calc(58px + env(safe-area-inset-top)); }
   #viewport.goal-view :is(.player-metrics, #minimap) { display: none; }
 }
+
+/* Replay badge doubles as the skip button; dismissals show by the score. */
+button.replay-badge { border: 0; font-weight: 700; cursor: pointer; }
+button.replay-badge:disabled { cursor: default; color: #17241b; }
+.red-cards { display: inline-flex; gap: 2px; }
+.red-cards:empty { display: none; }
+.red-cards b { display: block; width: 7px; height: 10px; border-radius: 1px; background: #e23a3a; }
+#event-toast.card-yellow { border-color: #ffd23c; }
+#event-toast.card-red { border-color: #e23a3a; }
+/* During close-ups the big captions move up, clear of faces. */
+#viewport.on-air #event-toast.center-event { top: 17%; padding: 10px 22px; font-size: clamp(20px, 2.2vw, 30px); }
+#viewport.on-air #event-toast.score-event { font-size: 14px; }
+#viewport.on-air .event-score { font-size: clamp(34px, 4vw, 52px); margin: 0; }
