@@ -132,6 +132,24 @@ export function poseEmote(model, p, run) {
       torso.rotation.x -= .05 * on;
       break;
     }
+    case 'archer': { // draws the bow, lets the arrow go
+      const draw = smoothstep((t - .25) / .4) * (1 - smoothstep((t - .95) / .08));
+      placeHand(model, arms[0], -.42, .50, .42, on);
+      placeHand(model, arms[1], -.20 + .34 * draw, .50, .36 - .22 * draw, on);
+      toward(torso, 'y', -.35, on);
+      toward(head, 'y', -.45, on);
+      break;
+    }
+    case 'ice': // taps the veins of the forearm: ice cold
+      poseArm(arms[0], -1.25, -.10, -.95, on);
+      placeHand(model, arms[1], -.10, .28 + .03 * Math.sin(t * 11), .36, on);
+      toward(head, 'x', .22, on);
+      break;
+    case 'bump': // chest to chest in mid-air
+      for (const arm of arms) poseArm(arm, .35, 1.0, -.5, on);
+      toward(torso, 'x', -.26, on);
+      toward(head, 'x', -.15, on);
+      break;
     case 'clap':
       for (const arm of arms) placeHand(model, arm, arm.side * (.05 + .10 * (.5 + .5 * Math.sin(t * 15))), .38, .38, on);
       break;

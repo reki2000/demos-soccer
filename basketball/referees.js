@@ -38,6 +38,9 @@ export function createReferees(group) {
   // Where the crew stands for this phase of play.
   function station(i, match) {
     const b = match.ball, dir = match.direction(match.possession), ft = match.freeThrows;
+    // The crew meets at centre court while the teams are in their huddles.
+    const dead = match.scoredInbound ?? match.ballReturn;
+    if (dead?.timeout && dead.time < dead.seconds - 3.5) return { x: (i - 1) * 1.1, z: -1.2 - (i % 2) * .7 };
     if (i === 2) return { x: clamp(b.x * .55 + dir * 2.5, -9.5, 9.5), z: 7.95 };
     const end = i === 0 ? 1 : -1, leads = end === dir;
     if (ft) return leads ? { x: end * 14.55, z: -3.4 } : { x: -end * 6.2, z: -7.95 };
@@ -59,6 +62,7 @@ export function createReferees(group) {
 
   // Decisions arrive with the simulation's own events.
   function call(type, info, match) {
+    if (type === 'pass') return;
     const b = { ...match.ball };
     const idle = () => { const free = officials.filter(o => !o.step); return free.length ? free : officials; };
     const own = tag => officials.filter(o => o.step?.tag === tag);
@@ -88,6 +92,31 @@ export function createReferees(group) {
         report(.95, FOULS[kind]),
         report(1.2, self => free ? { right: fingers(1) } : pointAlong(self, dir)),
       ]);
+    } else if (type === 'charge') {
+      // Hand behind the head, then a punch towards the other end.
+      const offender = match.players[info.player], o = nearest(officials, offender), dir = match.direction(1 - info.team);
+      o.signal([
+        whistle(.7, { right: RAISED.fist }, { hold: true, face: offender }),
+        { seconds: 1, hold: true, face: offender, signal: () => ({ right: arm(.75, .55, -.10, { elbow: -2.3 }), left: arm(.62, -.75, -.12, { elbow: -1.55, shape: 'fist' }) }) },
+        { seconds: 1.2, hold: true, face: TABLE, signal: self => pointAlong(self, dir, { shape: 'fist', up: .12 }) },
+      ]);
+    } else if (type === 'out') {
+      const o = nearest(officials, b), dir = match.direction(info.team);
+      o.signal([whistle(.8, { right: RAISED.palm }, { hold: true }), { seconds: 1.3, hold: true, signal: self => pointAlong(self, dir) }]);
+    } else if (type === 'timeout') {
+      // A T of palm and fingers.
+      const o = nearest(officials, { x: info.team ? 4 : -4, z: 7 });
+      o.signal([whistle(.7, { right: RAISED.palm }, { hold: true, face: TABLE }),
+        { seconds: 2, hold: true, face: TABLE, signal: () => ({ left: arm(-.42, .18, .78, { elbow: -1.25 }), right: arm(-.10, -.10, .85, { elbow: -1.75 }) }) }]);
+    } else if (type === 'substitution') {
+      const o = nearest(idle(), { x: 0, z: 7.5 });
+      o.signal([{ seconds: 1.5, hold: true, face: TABLE, signal: (_, t) => ({ right: { ...arm(-.15, .35, .85, { elbow: -.9 - .8 * Math.max(0, Math.sin(t * 6)) }), quick: true } }) }]);
+    } else if (type === 'violation' && info.kind === 'travel') {
+      const o = nearest(officials, b), dir = match.direction(1 - info.team);
+      const roll = t => (side => ({ ...arm(-.18, .10 + .16 * Math.sin(t * 10 + side), .80 + .12 * Math.cos(t * 10 + side), { elbow: -1.2, shape: 'fist' }), quick: true }));
+      o.signal([whistle(.7, { right: RAISED.palm }, { hold: true }),
+        { seconds: 1.4, hold: true, face: TABLE, signal: (_, t) => ({ right: roll(t)(0), left: roll(t)(Math.PI) }) },
+        { seconds: 1.1, hold: true, face: TABLE, signal: self => pointAlong(self, dir) }]);
     } else if (type === 'violation') {
       const o = nearest(officials, b), dir = match.direction(1 - info.team);
       o.signal([

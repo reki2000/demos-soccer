@@ -13,6 +13,8 @@ const PATTERNS = {
     for (let y = -1; y < 13; y++) { c.beginPath(); for (let x = 0; x <= W; x += 4) c.lineTo(x, y * H / 11 + Math.sin(x / W * Math.PI * 12 + y * .8) * H * .03); c.stroke(); }
     c.globalAlpha = 1;
   },
+  // Panels down both flanks, and the same colour at the hem.
+  sides: (c, W, H, second) => { c.fillStyle = second; for (const at of [.25, .75]) { c.beginPath(); c.moveTo((at - .085) * W, H); c.quadraticCurveTo((at - .03) * W, H * .5, (at - .075) * W, 0); c.lineTo((at + .075) * W, 0); c.quadraticCurveTo((at + .03) * W, H * .5, (at + .085) * W, H); c.fill(); } },
   yoke: (c, W, H, second) => { c.fillStyle = second; c.fillRect(0, 0, W, H * .24); },
   band: (c, W, H, second, third) => {
     // A diagonal across the chest, and the same behind.

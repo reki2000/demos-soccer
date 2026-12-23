@@ -124,3 +124,13 @@ footer{border-top:1px solid #394853;margin-top:30px;padding-top:18px;display:fle
 }
 @media(max-width:600px){.event-toast.score-event{min-width:75vw;padding:15px 12px}}
 }
+
+/* Replay badge, also the skip button. */
+.replay-badge{position:absolute;right:16px;top:72px;z-index:10;padding:8px 11px;border:0;border-radius:3px;background:#b8e6c2ed;color:#16282a;font:700 10px/1 inherit;font-family:inherit;letter-spacing:1px;cursor:pointer}
+.replay-badge[hidden]{display:none}
+@media(max-width:740px){.replay-badge{right:auto;left:10px;top:68px}}
+/* Captions leave the faces alone while a close-up is on air. */
+#viewport.on-air .event-toast{top:20%;padding:9px 20px}
+#viewport.on-air .event-toast.score-event strong{font-size:clamp(20px,2.4vw,32px)}
+#viewport.on-air #event-big-score{font-size:clamp(26px,3vw,40px)}
+#viewport.replaying .event-toast{visibility:hidden}

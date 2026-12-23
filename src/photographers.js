@@ -36,10 +36,11 @@ function person() {
   return merged;
 }
 
-export function createPhotographers(seed = 57) {
+export function createPhotographers(seed = 57, places = null) {
   const random = lcg(seed), group = new THREE.Group(), spots = [];
   group.name = 'カメラマン';
-  for (const end of [-1, 1]) for (const side of [-1, 1]) for (let i = 0; i < 5; i++) {
+  if (places) spots.push(...places);
+  else for (const end of [-1, 1]) for (const side of [-1, 1]) for (let i = 0; i < 5; i++) {
     spots.push({ x: end * (55.7 + random() * .5), z: side * (8.6 + i * 2.5 + random() * 1.1), end });
   }
   const crowd = new THREE.InstancedMesh(person(), new THREE.MeshLambertMaterial({ vertexColors: true }), spots.length);

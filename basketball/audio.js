@@ -2,10 +2,11 @@
 const ANNOUNCE_TYPES = new Set([
   'shot','dunk','score','miss','rebound','steal','foul','freeThrowStart',
   'freeThrowAttempt','freeThrowMade','freeThrowMissed','quarter','violation','fulltime',
+  'block','charge','timeout','out','substitution',
 ]);
 
 export function crowdReaction(type) {
-  if(['score','freeThrowMade'].includes(type))return 1;
+  if(['score','freeThrowMade','block'].includes(type))return 1;
   if(['shot','dunk','steal','rebound'].includes(type))return .55;
   if(['foul','violation','freeThrowMissed'].includes(type))return .25;
   return 0;
@@ -338,7 +339,7 @@ export class ArenaAudio {
   }
 
   react(type) {
-    if(type==='foul'||type==='violation')this.effect('whistle');
+    if(['foul','violation','charge','out','timeout'].includes(type))this.effect('whistle');
     if(['score','freeThrowMade','quarter'].includes(type))this.effect('music');
     if(this.crowdEnabled&&this.context&&this.cheerGain&&this.playing) {
       const intensity=crowdReaction(type);
@@ -356,7 +357,7 @@ export class ArenaAudio {
     this.react(type);
     if(!this.commentaryEnabled||!this.playing||!ANNOUNCE_TYPES.has(type))return;
     const now=Date.now();
-    const urgent=['score','fulltime'].includes(type);
+    const urgent=['score','fulltime','block'].includes(type);
     if(this.speed>1&&!['score','fulltime','foul'].includes(type))return;
     if(now-this.lastSpoken<1300&&!urgent)return;
     const line=details?.commentary;

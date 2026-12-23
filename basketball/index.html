@@ -28,6 +28,7 @@
           <div class="clock"><span id="period">Q1</span><strong id="match-time">10:00</strong><small>SHOT <b id="shot-clock">24</b></small></div>
         </div>
 
+        <button id="replay-badge" class="replay-badge" hidden></button>
         <div id="event-toast" class="event-toast" role="status" aria-live="polite"><strong id="event-title"></strong><span id="event-big-score" hidden></span><span id="event-subtitle"></span></div>
         <div id="player-card" class="player-card" hidden><div class="mini-label">ON THE BALL</div><div class="player-identity"><span id="player-number">7</span><div><strong id="player-name"></strong><small id="player-team"></small></div></div></div>
         <canvas id="minimap" width="232" height="132" aria-label="コート上の選手位置"></canvas>
@@ -76,6 +77,7 @@
           </div>
           <div class="simple-stat"><div class="stat-label">FG成功 <span>FIELD GOALS</span></div><div><b id="home-fg">0/0</b><span>—</span><b id="away-fg">0/0</b></div></div>
           <div class="simple-stat"><div class="stat-label">リバウンド <span>REBOUNDS</span></div><div><b id="home-rebounds">0</b><span>—</span><b id="away-rebounds">0</b></div></div>
+          <div class="simple-stat"><div class="stat-label">ブロック <span>BLOCKS</span></div><div><b id="home-blocks">0</b><span>—</span><b id="away-blocks">0</b></div></div>
           <div class="simple-stat"><div class="stat-label">ターンオーバー <span>TURNOVERS</span></div><div><b id="home-turnovers">0</b><span>—</span><b id="away-turnovers">0</b></div></div>
           <div class="simple-stat"><div class="stat-label">チームファウル <span>TEAM FOULS / Q</span></div><div><b id="home-fouls">0</b><span>—</span><b id="away-fouls">0</b></div></div>
           <div class="simple-stat"><div class="stat-label">フリースロー <span>FREE THROWS</span></div><div><b id="home-ft">0/0</b><span>—</span><b id="away-ft">0/0</b></div></div>
@@ -95,7 +97,7 @@
 
         <label for="style-select">攻撃スタイル</label>
         <select id="style-select"><option value="balanced">BALANCED / バランス</option><option value="perimeter">PERIMETER / 外角重視</option></select>
-        <details class="rule-note"><summary>試合ルール</summary><p>5対5・10分×4クォーター・24秒ショットクロック。シュート中のファウルは2本・3本、得点時は追加1本。第5チームファウル以降は2本のフリースロー。フリースロー中は時計を停止します。</p></details>
+        <details class="rule-note"><summary>試合ルール</summary><p>5対5・10分×4クォーター・24秒ショットクロック。同点なら5分の延長。シュート中のファウルと第5チームファウル以降はフリースロー（1本に短縮）。個人5ファウルで退場し、控えと交代。チャージング、トラベリング、タイムアウトあり。フリースロー中は時計を停止します。</p></details>
       </section>
     </div></details></aside>
   </div>

@@ -195,7 +195,7 @@ export class Adverts {
     teams.forEach((team, i) => {
       const y = (TEAM_ROW + i) * row, css = c => '#' + c.toString(16).padStart(6, '0');
       const bright = (team.shirt >> 16) * .3 + (team.shirt >> 8 & 255) * .59 + (team.shirt & 255) * .11 > 150;
-      paint(ctx, { name: `GOAL! ${team.english}`, bg: css(team.shirt), to: css(team.shirt), fg: bright ? '#14202c' : '#ffffff' }, y, width, row);
+      paint(ctx, { name: team.cheer ?? `GOAL! ${team.english}`, bg: css(team.shirt), to: css(team.shirt), fg: bright ? '#14202c' : '#ffffff' }, y, width, row);
       ctx.fillStyle = css(team.shorts);
       ctx.fillRect(0, y, width, row * .09);
       ctx.fillRect(0, y + row * .91, width, row * .09);

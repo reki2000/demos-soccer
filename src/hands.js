@@ -99,7 +99,7 @@ export function addHand(parent, side, material, plain, { y = 0, size = 1 } = {})
   return { mesh, plain, side };
 }
 
-const FISTS = new Set(['badge', 'fists', 'flex', 'pound']);
+const FISTS = new Set(['archer', 'badge', 'bump', 'fists', 'flex', 'pound']);
 const PALMS = new Set(['piggyback', 'heart', 'airplane', 'cheer', 'highfive', 'hug', 'leap', 'appeal', 'clap', 'handsOnHead', 'bentOver', 'protest']);
 // Which shape, how strongly, and where the palm faces (forearm turn).
 function gesture(model, p, side) {
@@ -109,6 +109,7 @@ function gesture(model, p, side) {
   if (FISTS.has(p.emote)) return { shape: 'fist', weight: 1, turn: p.emote === 'flex' ? 0 : natural };
   if (p.emote === 'three') return main ? { shape: 'three', weight: 1, turn: Math.PI } : still;
   if (p.emote === 'sky') return { shape: 'point', weight: 1, turn: Math.PI };
+  if (p.emote === 'ice') return main ? { shape: 'point', weight: 1, turn: natural } : { shape: 'fist', weight: 1, turn: Math.PI };
   if (p.emote === 'point') return { shape: 'point', weight: 1, turn: natural };
   if (PALMS.has(p.emote)) return { shape: 'open', weight: .85, turn: p.emote === 'cheer' || p.emote === 'highfive' ? Math.PI : p.emote === 'appeal' ? 0 : natural };
   if (p.jump?.type === 'contest' || p.act?.name === 'swipe') return { shape: 'open', weight: 1, turn: Math.PI };
