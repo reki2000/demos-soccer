@@ -1,50 +1,64 @@
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HEAD_SKIN, HEAD_HAIR } from './head-model.js';
 
 // Face variation with regional character. Each face type bundles an eye
 // shape, a brow shape, iris colours, nose/lip proportions and a coherent
 // skin-tone pool, so a Japanese squad, a French squad and a Brazilian
 // squad do not all read as the same face with different paint.
+// Hair as [colour, brow colour]. Players are in their 20s-30s: no grey or
+// silver (referees get theirs in sidelines.js). Dyed hair keeps dark brows.
+const HAIR = {
+  black: [0x17161a, 0x17161a], soft: [0x2b211b, 0x261d18], brown: [0x4a3222, 0x3d291c], chestnut: [0x6e4628, 0x54361f],
+  sand: [0x9b7449, 0x745433], blond: [0xc9a35c, 0x94713c], paleBlond: [0xe2c98d, 0xa58a55], ginger: [0xa34e22, 0x7e3d1c],
+  dyedBlond: [0xd8b562, 0x33261c], dyedAsh: [0x857866, 0x2b231d], dyedRed: [0x7a2e1d, 0x2e1f18],
+};
 const FACE_TYPES = {
   eastAsian: {
     eyes: ['almond', 'narrow', 'hooded', 'almond'],
     brows: ['straight', 'thin', 'straight', 'arched'],
-    iris: [0x2a1a10, 0x1c1410, 0x4a2e18],
+    iris: [0x2e1c12, 0x3a2212, 0x4a2e18, 0x63401f], irisR: .0262,
+    hair: ['black', 'black', 'soft', 'soft', 'brown', 'chestnut', 'dyedBlond', 'dyedAsh', 'dyedRed'],
     skins: [0xf0c6a1, 0xe8ba90, 0xe1b18d, 0xc9946d],
     nose: .88, lips: .92,
   },
   european: {
     eyes: ['deep', 'round', 'almond', 'deep'],
     brows: ['thick', 'arched', 'straight'],
-    iris: [0x2a1a10, 0x35507a, 0x3f5a36, 0x6b4a2a, 0x5a7186, 0x4a3220],
+    iris: [0x4a3220, 0x3f78b5, 0x4f7d4a, 0x8a6a34, 0x6b9cc4, 0x8195a3, 0x6b4a2a], irisR: .0232,
+    hair: ['brown', 'chestnut', 'chestnut', 'sand', 'blond', 'paleBlond', 'ginger', 'soft'],
     skins: [0xf0c6a1, 0xe1b18d, 0xdca87e, 0xc9946d],
     nose: 1.12, lips: .95,
   },
   african: {
     eyes: ['round', 'wide', 'almond'],
     brows: ['thick', 'arched', 'straight'],
-    iris: [0x1c1008, 0x2a1a10, 0x3a2410],
+    iris: [0x2a1a10, 0x3a2410, 0x4c2f17, 0x6b4522], irisR: .0245,
+    hair: ['black', 'black', 'black', 'soft', 'soft', 'brown', 'dyedBlond'],
     skins: [0xb47c53, 0x996341, 0x7c4f33, 0x603d29],
     nose: 1.28, lips: 1.3,
   },
   latin: {
     eyes: ['almond', 'deep', 'round'],
     brows: ['arched', 'thick', 'straight'],
-    iris: [0x2a1a10, 0x6b4a2a, 0x3f5a36, 0x4a3220],
+    iris: [0x3a2212, 0x6b4a2a, 0x5a7d43, 0x4a3220, 0x8a6a34, 0xa0692a], irisR: .0242,
+    hair: ['black', 'soft', 'soft', 'brown', 'brown', 'chestnut', 'sand', 'dyedBlond'],
     skins: [0xe1b18d, 0xc9946d, 0xb47c53, 0x996341],
     nose: 1.05, lips: 1.1,
   },
   middleEast: {
     eyes: ['almond', 'deep', 'almond'],
     brows: ['thick', 'angled', 'arched'],
-    iris: [0x2a1a10, 0x3f5a36, 0x6b4a2a, 0x7a5326],
+    iris: [0x3a2212, 0x4f7d4a, 0x6b4a2a, 0x8a6a34, 0xa0692a, 0x8195a3], irisR: .0240,
+    hair: ['black', 'black', 'soft', 'brown', 'chestnut'],
     skins: [0xe1b18d, 0xdca87e, 0xc9946d, 0xb47c53],
     nose: 1.15, lips: 1.0,
   },
   southAsian: {
     eyes: ['almond', 'round', 'almond'],
     brows: ['thick', 'straight', 'arched'],
-    iris: [0x241207, 0x2a1a10, 0x6b4a2a],
+    iris: [0x2e1c12, 0x3a2212, 0x6b4a2a, 0x8a6a34], irisR: .0256,
+    hair: ['black', 'black', 'soft', 'soft', 'brown'],
     skins: [0xc9946d, 0xb47c53, 0x996341, 0x8a5a38],
     nose: 1.1, lips: 1.05,
   },
@@ -81,13 +95,15 @@ function hash(n) {
 export function faceFor(pool, seed) {
   const types = pool?.length ? pool : ['eastAsian'];
   const type = types[hash(seed) % types.length];
-  const def = FACE_TYPES[type];
+  const def = FACE_TYPES[type], shade = def.hair[hash(seed + 505) % def.hair.length], [hair, brow] = HAIR[shade];
   return {
     type,
     eyeShape: def.eyes[hash(seed + 101) % def.eyes.length],
     browShape: def.brows[hash(seed + 202) % def.brows.length],
     iris: def.iris[hash(seed + 303) % def.iris.length],
     skin: def.skins[hash(seed + 404) % def.skins.length],
+    hair, brow, dyed: shade.startsWith('dyed'),
+    irisR: def.irisR,
     nose: def.nose, lips: def.lips,
   };
 }
@@ -118,6 +134,23 @@ const HEAD_MORPHS = {
   southAsian: { jaw: .93, chin: .98, eyeGap: -.036, eyeW: .98, eyeH: .94, browThick: 1.32, browAngle: .05, browLift: .003, noseW: .98, noseH: 1.07, noseLift: .005, lips: 1.14, headW: .97, headL: 1.00 },
 };
 
+// The profile of the face, as shifts forward: the upper forehead, the brow
+// ridge, the root of the nose between the eyes, and the nose bridge.
+const PROFILES = {
+  eastAsian:  { forehead: .006, ridge: -.005, root: -.002, bridge: -.016 },
+  european:   { forehead: -.016, ridge: .018, root: -.014, bridge: .020 },
+  african:    { forehead: .018, ridge: -.002, root: -.010, bridge: -.012 },
+  latin:      { forehead: -.004, ridge: .006, root: -.004, bridge: .006 },
+  middleEast: { forehead: -.012, ridge: .010, root: .010, bridge: .030 },
+  southAsian: { forehead: .004, ridge: .004, root: .002, bridge: .013 },
+};
+function profileShift(x, y, z, p) {
+  const bell = (v, at, wide) => Math.exp(-(((v - at) / wide) ** 2));
+  return clamp01((-y - .05) / .1) * (p.forehead * bell(z, 4.67, .10) + p.ridge * bell(z, 4.53, .05) * bell(x, 0, .19)
+    + p.root * bell(z, 4.475, .04) * bell(x, 0, .05) + p.bridge * bell(z, 4.43, .045) * bell(x, 0, .045)
+    + Math.min(0, p.bridge) * 1.3 * bell(z, 4.36, .04) * bell(x, 0, .06)); // a low bridge ends in a flatter tip
+}
+
 function resolveMorph(face, seed) {
   const p = { ...(HEAD_MORPHS[face?.type] ?? HEAD_MORPHS.eastAsian) };
   // The face system's eye/brow shape picks keep their meaning as morphs.
@@ -138,6 +171,12 @@ function resolveMorph(face, seed) {
   // Deterministic per-player jitter so a squad is not one cloned face.
   const jit = (off, amt) => (hash(seed + off) / 4294967296 - .5) * 2 * amt;
   for (const k of ['jaw', 'chin', 'eyeW', 'eyeH', 'browThick', 'noseW', 'noseH', 'lips', 'headW', 'headL']) p[k] += jit(k.length * 131 + k.charCodeAt(0), .03);
+  Object.assign(p, PROFILES[face?.type] ?? PROFILES.eastAsian);
+  for (const [i, k] of ['forehead', 'ridge', 'root', 'bridge'].entries()) p[k] += jit(9001 + i * 17, .006);
+  // How much of the eye is iris, and how wide the pupil is: from a small iris
+  // with white all round to a large dark one.
+  p.irisR = (face?.irisR ?? .0245) + jit(6007, .0042);
+  p.pupil = .46 + jit(6011, .09);
   p.eyeGap += jit(7331, .002);
   p.noseLift += jit(7337, .002);
   p.eyeW = Math.max(.82, Math.min(1, p.eyeW));
@@ -174,6 +213,7 @@ function morphSkin(P, p) {
       z = 4.365 + (z - 4.365) * (1 + (p.noseH - 1) * wn) + p.noseLift * wn;
       y = -.255 + (y + .255) * (1 + (p.noseW - 1) * .35 * wn);
     }
+    y -= profileShift(x, y, z, p);
     const wl = gauss(x, y, z, 0, -.225, 4.235, .07); // mouth / lips
     if (wl > .01) z = 4.235 + (z - 4.235) * (1 + (p.lips - 1) * wl);
     if (z < 4.22 && y < -.1) z += (4.22 - z) * .22 * clamp01((-y - .1) / .08); // a shorter chin
@@ -197,8 +237,10 @@ function morphHair(P, p, afro) {
       x *= 1 + (p.headW - 1) * f;
       y = -.02 + (y + .02) * (1 + (p.headL - 1) * f);
     }
-    if (afro && z > 4.3) { // extra volume reads as an afro silhouette
-      x *= 1.16; y = -.02 + (y + .02) * 1.14; z = 4.3 + (z - 4.3) * 1.22;
+    y -= profileShift(x, y, z, p); // the hairline stays on the forehead
+    if (afro) { // volume on top and behind; the hairline stays on the skin
+      const w = clamp01((z - 4.50) / .20) * clamp01((y + .07) / .18);
+      x *= 1 + .16 * w; y = -.02 + (y + .02) * (1 + .14 * w); z = 4.3 + (z - 4.3) * (1 + .22 * w);
     }
     out[i] = x; out[i + 1] = y; out[i + 2] = z;
   }
@@ -245,6 +287,13 @@ function smoothSkin(P, faces) {
     if (!ids.has(key)) { ids.set(key, points.length); points.push(new THREE.Vector3(...at)); }
     return ids.get(key);
   });
+  // The model's sculpted lips end in sharp folds; the mouth is drawn instead.
+  const near = points.map(() => new Set()), folds = points.map(q => q.z > .1 && Math.abs(q.x) < .105 && q.y > .2 && q.y < .3);
+  for (let i = 0; i < tris.length; i++) near[tris[i]].add(tris[i - i % 3 + (i + 1) % 3]).add(tris[i - i % 3 + (i + 2) % 3]);
+  for (let round = 0; round < 3; round++) {
+    const mean = points.map((q, v) => folds[v] ? [...near[v]].reduce((sum, w) => sum.add(points[w]), new THREE.Vector3()).divideScalar(near[v].size) : q);
+    points.forEach((q, v) => { if (folds[v]) q.lerp(mean[v], .6); });
+  }
   // The underside of the jaw went with the neck: close it.
   const open = new Map();
   for (let i = 0; i < tris.length; i++) {
@@ -345,8 +394,8 @@ function faceFeatures(p, depth, seed, detail = 1) {
       const top = Math.min(upper(at), .002 + dy), bottom = Math.max(lower(at), .002 - dy);
       return point(at, bottom + (top - bottom) * s, lift);
     });
-    parts.iris.push(disc(.0245, .005));
-    parts.pupil.push(disc(.0115, .008));
+    parts.iris.push(disc(p.irisR, .005));
+    parts.pupil.push(disc(p.irisR * p.pupil, .008));
     parts.line.push(patch(n(12), 1, (t, s) => { const v = u(t) * 1.04; return point(v, upper(Math.max(-1, Math.min(1, v))) - .002 + s * (.006 + .003 * (v + 1)), .007); }));
     const slope = p.browAngle * .5, thick = .011 * p.browThick;
     parts.brow.push(patch(n(8), 1, (t, s) => {
@@ -401,11 +450,152 @@ function partGeometry(part, morphed, faces = hairFaces(part)) {
   return g;
 }
 
-const HAIR_VARIANTS = {
-  short: 'casual', mash: 'casual', centerpart: 'casual', curly: 'casual', ponytail: 'casual',
-  sidepart: 'quiff', wavy: 'quiff', slickback: 'flattop', long: 'flattop',
-  buzz: null, afro: 'casual',
+// Hair as one soft surface: normals are shared across the faces except at real
+// edges. The beard is lifted clear of the rounded skin under it.
+function hairGeometry(part, morphed) {
+  const faces = part === HEAD_HAIR.beard ? part.beard ??= hairFaces(part).filter((_, k, all) => {
+    const first = k - k % 3; // the scalp of this part floats over the forehead
+    return [0, 1, 2].every(c => part.p[all[first + c] * 3 + 2] < 4.47 && part.p[all[first + c] * 3 + 1] < .02);
+  }) : hairFaces(part);
+  const flat = partGeometry(part, morphed, faces);
+  flat.deleteAttribute('normal');
+  const g = toCreasedNormals(flat, 1.05), at = g.attributes.position, n = g.attributes.normal;
+  if (part === HEAD_HAIR.beard) {
+    const lifts = new Map(), key = i => [at.getX(i), at.getY(i), at.getZ(i)].map(v => v.toFixed(3)).join();
+    for (let i = 0; i < at.count; i++) {
+      if (!lifts.has(key(i))) lifts.set(key(i), new THREE.Vector3());
+      lifts.get(key(i)).add(new THREE.Vector3().fromBufferAttribute(n, i));
+    }
+    const moved = [];
+    for (let i = 0; i < at.count; i++) {
+      const lift = lifts.get(key(i)), by = .014 * clamp01((.42 - at.getY(i)) / .08) / (lift.length() || 1);
+      moved.push(at.getX(i) + lift.x * by, at.getY(i) + lift.y * by, at.getZ(i) + lift.z * by);
+    }
+    at.array.set(moved);
+  }
+  const outside = [...Array(at.count).keys()];
+  // The beard stands off the jaw, so its inside shows from behind.
+  g.setIndex(part === HEAD_HAIR.beard ? [...outside, ...outside.map(i => i - i % 3 + 2 - i % 3)] : outside);
+  return g;
+}
+
+// Slabs of the model that stand up from the plain cut.
+const SLABS = { slickback: ['flattop', 'quiff'] };
+
+// The model's hair stops level with the ears. This grows it down the back of
+// the head to the nape: [how low it reaches, how full it is at the tips].
+const NAPES = { buzz: [.22, .010], short: [.17, .014], slickback: [.15, .018], sidepart: [.15, .018], afro: [.17, .03],
+  mash: [.12, .026], centerpart: [.12, .026], curly: [.12, .036], wavy: [.10, .034], ponytail: [.10, .030], long: [.03, .055] };
+const AXIS = -.03; // the line inside the skull that the back is measured from
+
+// How far the surface lies from that axis; `a` is 0 straight back, or
+// straight ahead for the front.
+function radiusFrom(geometry, front = false) {
+  const p = geometry.attributes.position.array, index = geometry.index.array, tris = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const t = [index[i], index[i + 1], index[i + 2]].map(v => [p[v * 3], p[v * 3 + 1], (AXIS - p[v * 3 + 2]) * (front ? -1 : 1)]);
+    if (t.some(v => v[2] > 0)) tris.push(t);
+  }
+  return (a, y) => {
+    const sin = Math.sin(a), cos = Math.cos(a);
+    let radius = 0;
+    for (const [A, B, C] of tris) {
+      if (A[1] < y && B[1] < y && C[1] < y || A[1] > y && B[1] > y && C[1] > y) continue;
+      // Across the direction of view, and along it.
+      const [au, bu, cu] = [A, B, C].map(v => v[0] * cos - v[2] * sin), [ar, br, cr] = [A, B, C].map(v => v[0] * sin + v[2] * cos);
+      const d = (B[1] - C[1]) * (au - cu) + (cu - bu) * (A[1] - C[1]);
+      if (Math.abs(d) < 1e-9) continue;
+      const u = ((B[1] - C[1]) * -cu + (cu - bu) * (y - C[1])) / d, v = ((C[1] - A[1]) * -cu + (au - cu) * (y - C[1])) / d;
+      if (u >= -.001 && v >= -.001 && u + v <= 1.001) radius = Math.max(radius, u * ar + v * br + (1 - u - v) * cr);
+    }
+    return radius;
+  };
+}
+
+// A sheet of hair hanging over the skin. `strand(side)` gives a strand's knots
+// from its root down as { a, y, bare, radius }: the skin's radius and its own.
+function hairSheet(columns, strand, front = false) {
+  const position = [], index = [], placed = [], sheet = [];
+  for (let c = 0; c <= columns; c++) {
+    // The outermost columns and the last row turn in to the skin, so that
+    // the sheet has thickness and closed ends.
+    const knots = strand(Math.max(-1, Math.min(1, (c - 1) / (columns - 2) * 2 - 1)), c), rows = knots.length - 1;
+    // Hair hangs over the hollows below the edge of the cap and the skull.
+    for (let r = 1; r < rows - 1; r++) for (let i = 0; i < r; i++) for (let j = r + 1; j < rows; j++) {
+      knots[r].radius = Math.max(knots[r].radius, knots[i].radius + (knots[j].radius - knots[i].radius) * (r - i) / (j - i));
+    }
+    for (const [r, knot] of knots.entries()) {
+      knot.tucked = !c || c === columns || r === rows ? knot.bare - .02 : r ? knot.radius : knot.radius - .012;
+    }
+    sheet.push(knots);
+  }
+  const rows = sheet[0].length - 1, z = front ? 1 : -1;
+  for (let r = 0; r <= rows; r++) for (let c = 0; c <= columns; c++) {
+    const { a, y, radius, tucked } = sheet[c][r];
+    position.push(Math.sin(a) * radius, y, AXIS + z * Math.cos(a) * radius);
+    placed.push(Math.sin(a) * tucked, y, AXIS + z * Math.cos(a) * tucked);
+    if (r && c) {
+      const i = r * (columns + 1) + c, over = i - columns - 1;
+      index.push(...(front ? [over - 1, i, over, over - 1, i - 1, i] : [over - 1, over, i, over - 1, i, i - 1]));
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setIndex(index);
+  g.computeVertexNormals(); // of the hair's own curve, before its rims are tucked in
+  g.setAttribute('position', new THREE.Float32BufferAttribute(placed, 3));
+  const n = g.attributes.normal, like = (c, r, c2, r2) => { const i = r * (columns + 1) + c, j = r2 * (columns + 1) + c2; n.setXYZ(i, n.getX(j), n.getY(j), n.getZ(j)); };
+  for (let c = 0; c <= columns; c++) like(c, rows, c, rows - 1);
+  for (let r = 0; r <= rows; r++) { like(0, r, 1, r); like(columns, r, columns - 1, r); }
+  return g;
+}
+
+function napeHair(style, skin, shell) {
+  const [low, full] = NAPES[style] ?? NAPES.short, rows = 9;
+  return hairSheet(16, side => {
+    const edge = Math.abs(side), top = .56 + .06 * edge * edge, bottom = low + .10 * edge ** 3;
+    return Array.from({ length: rows + 1 }, (_, r) => {
+      const t = Math.min(1, r / (rows - 1)), a = side * (1.22 - .34 * t), y = top + (bottom - top) * t;
+      let bare = Math.max(skin(a, y), skin(a - .045, y), skin(a + .045, y), skin(a, y - .018), skin(a, y + .018)); // bumps between the knots too
+      for (let up = y; bare < .16 && up < .4; up += .02) bare = skin(a, up);
+      const above = shell(a, y), thick = .010 + (full - .010) * t;
+      return { a, y, bare, radius: Math.max(bare + thick * (1 - .6 * edge ** 4), above && above + (r > 1 ? .006 : .002)) };
+    });
+  });
+}
+
+// What the hair does over the forehead: the height of its lower edge at `u`
+// (-1 to 1, temple to temple; the brows are at .53, the bare hairline of the
+// model near .70) and how far it stands off the skin.
+const peak = (u, at, wide) => Math.exp(-(((u - at) / wide) ** 2));
+const LINES = [ // hairlines for hair that is cut short or combed back
+  u => .672 - .020 * u ** 4,                      // straight
+  u => .692 - .058 * peak(u, 0, .17),             // widow's peak
+  u => .694 - .095 * Math.abs(u) ** 2.4,          // round
+  u => .655 + .040 * peak(Math.abs(u), .62, .20), // receding at the temples
+];
+const FRINGES = {
+  short: { off: .016, edge: (u, saw) => .675 + .016 * saw - .02 * u * u },
+  mash: { off: .040, edge: (u, saw) => .595 + .008 * saw - .02 * u * u },
+  curly: { off: .046, edge: u => .650 + .018 * Math.sin(u * 15) },
+  sidepart: { off: .036, edge: u => .715 - .115 * clamp01((u + .55) / 1.3) ** .8 - .06 * clamp01((-u - .55) / .45) },
+  centerpart: { off: .034, edge: u => .735 - .17 * Math.abs(u) ** .75 },
+  long: { off: .030, edge: u => .735 - .23 * Math.abs(u) ** 1.1 },
+  wavy: { off: .030, edge: u => .665 - .045 * u + .020 * Math.sin(u * 8) },
 };
+
+function fringeHair(style, skin, shell, seed) {
+  const own = FRINGES[style], { off, edge } = own ?? { off: .007, edge: LINES[hash(seed + 555) % LINES.length] };
+  const flip = hash(seed + 556) % 2 ? 1 : -1, higher = (hash(seed + 557) % 1000 / 1000 - .5) * (own ? .036 : .016), rows = 7;
+  return hairSheet(26, (side, c) => {
+    const a = side * 1.10, top = .80, bottom = Math.min(.745, edge(side * flip, c % 4 < 2 ? 1 : -1) + higher);
+    return Array.from({ length: rows + 1 }, (_, r) => {
+      const t = Math.min(1, r / (rows - 1)), y = top + (bottom - top) * t;
+      const bare = Math.max(skin(a, y), skin(a, y - .015), skin(a, y + .015)), above = shell(a, y);
+      return { a, y, bare, radius: Math.max(bare + .006 + (off - .006) * Math.sin(Math.PI * (.15 + .6 * t)), above && above + .003) };
+    });
+  }, true);
+}
 
 // Merge indexed position/normal geometries into one, so a head is a
 // handful of draw calls instead of a dozen.
@@ -476,32 +666,28 @@ export function buildImportedHead(head, material, { face, skinTone, hairColor, h
     prim(linerGeo, .316, .17, .304, 0, .445, -.002),
   ]), skinMat);
   skinHigh.castShadow = true;
-  // Hair underlay: the back and top of the skull belong to the hair
-  // part in the source model, and not every hair variant covers them
-  // (the quiff is only a front/top slab - from behind, the skull was
-  // simply missing). The casual hair shape, shrunk 2% and worn under
-  // every variant, guarantees the back of the head has hair, as it
-  // normally should; the chosen style sits on top of it. For a buzz
-  // cut the underlay IS the haircut.
-  const underP = morphHair(HEAD_HAIR.casual.p, p, false);
-  for (let i = 0; i < underP.length; i += 3) {
-    underP[i] *= .98;
-    underP[i + 1] = -.01 + (underP[i + 1] + .01) * .98;
-    underP[i + 2] = 4.35 + (underP[i + 2] - 4.35) * .98;
+  // The casual cut is the one part that fits the forehead, ears and back of
+  // the skull; everything else is laid on it: a slab, a beard for a quarter
+  // of the players, and the nape and fringe of the hairstyle.
+  const slab = HEAD_HAIR[SLABS[hairstyle]?.[hash(seed + 558) % 2]], bearded = !['long', 'buzz'].includes(hairstyle) && !face?.dyed && hash(seed + 777) % 4 === 0;
+  const capP = morphHair(HEAD_HAIR.casual.p, p, hairstyle === 'afro');
+  if (slab || hairstyle === 'buzz') for (let i = 0; i < capP.length; i += 3) {
+    capP[i] *= .98;
+    capP[i + 1] = -.01 + (capP[i + 1] + .01) * .98;
+    capP[i + 2] = 4.35 + (capP[i + 2] - 4.35) * .98;
   }
-  // (an explicit null in HAIR_VARIANTS means "no hair mesh", e.g. buzz;
-  // a ?? fallback would wrongly turn it back into the casual variant)
-  let variant = hairstyle in HAIR_VARIANTS ? HAIR_VARIANTS[hairstyle] : 'casual';
-  if (variant && hairstyle !== 'long' && hash(seed + 777) % 4 === 0) variant = 'beard';
-  const topPart = variant ? HEAD_HAIR[variant] : HEAD_HAIR.brows;
-  const topP = morphHair(topPart.p, p, hairstyle === 'afro');
-  const hairHigh = new THREE.Mesh(mergeParts([
-    partGeometry(HEAD_HAIR.casual, underP),
-    partGeometry(topPart, topP),
-  ]), hairMat);
+  const layers = [hairGeometry(HEAD_HAIR.casual, capP)];
+  for (const part of [slab, bearded && HEAD_HAIR.beard]) if (part) layers.push(hairGeometry(part, morphHair(part.p, p, false)));
+  const cap = mergeParts(layers), nape = napeHair(hairstyle, radiusFrom(skinHigh.geometry), radiusFrom(cap));
+  const fringe = fringeHair(hairstyle, radiusFrom(skinHigh.geometry, true), radiusFrom(layers[0], true), seed);
+  // What the nape covers is left out, or its corners would prick through.
+  const at = cap.attributes.position, hidden = v => at.getY(v) < .5 && at.getZ(v) < AXIS && Math.abs(Math.atan2(at.getX(v), AXIS - at.getZ(v))) < 1.05;
+  cap.setIndex([...cap.index.array].filter((_, k, all) => ![0, 1, 2].every(c => hidden(all[k - k % 3 + c]))));
+  const hair = mergeParts([cap, nape, fringe]);
+  const hairHigh = new THREE.Mesh(hair, hairMat);
   hairHigh.castShadow = true;
   const tint = (color, by) => new THREE.Color(color).multiply(new THREE.Color(by)).getHex();
-  const colors = { white: 0xffffff, iris: face?.iris ?? 0x3a2417, pupil: 0x0c0a09, line: tint(skinTone, 0x5a3a34), brow: hairColor, lips: tint(skinTone, 0xe0a49c) };
+  const colors = { white: 0xffffff, iris: face?.iris ?? 0x3a2417, pupil: 0x0c0a09, line: tint(skinTone, 0x5a3a34), brow: hairColor === face?.hair ? face.brow : hairColor, lips: tint(skinTone, 0xe0a49c) };
   const paints = Object.fromEntries(Object.entries(colors).map(([name, color]) => [name, smooth(color)]));
   const paint = features => Object.entries(features).map(([name, geometry]) => new THREE.Mesh(geometry, paints[name]));
   const depth = faceDepth(skinHigh.geometry);
@@ -512,10 +698,7 @@ export function buildImportedHead(head, material, { face, skinTone, hairColor, h
   const low = new THREE.Group();
   const skinLow = new THREE.Mesh(partGeometry(HEAD_SKIN, skinP, SKIN_FACES), skinMat);
   skinLow.castShadow = true;
-  const hairLow = new THREE.Mesh(mergeParts([
-    partGeometry(HEAD_HAIR.casual, underP),
-    partGeometry(topPart, topP),
-  ]), hairMat);
+  const hairLow = new THREE.Mesh(hair, hairMat);
   hairLow.castShadow = true;
   low.add(skinLow, ...paint(faceFeatures(p, depth, seed, .3)), hairLow);
   const lod = new THREE.LOD();
