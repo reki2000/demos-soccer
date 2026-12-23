@@ -1,7 +1,8 @@
 import { announcerName, createPicker, fillTemplate } from './announcer-name.js';
 import { COMMENTARY_BANK } from './commentary-lines.js';
 import { RULES_BANK } from './commentary-rules.js';
-import { ANALYSIS_BANK } from './commentary-analysis.js';
+import { TALK_BANK } from './commentary-talk.js';
+import { createScriptPicker, turnOver, turnSeconds } from './booth.js';
 import { playerPosition } from './roster.js';
 
 const TACTIC_NAMES = { balanced: 'バランス', possession: 'ポゼッション', counter: 'カウンター', press: 'ハイプレス' };
@@ -16,8 +17,14 @@ const EVENT_CATEGORIES = {
   'VAR CHECK': ['varCheck', 96], 'NO GOAL': ['noGoal', 100],
 };
 
+// Calls that cut a talk short in the middle of a sentence, and sound like it.
+const SUDDEN = new Set(['shot', 'headerShot', 'foul', 'heavyTouch']);
+const CHAT_GAP = 11;
+
 export class Commentary {
-  constructor(onCaption = () => {}, random = Math.random) {
+  // `onCaption` returns true if a voice reads the line; `speaking` tells whether it still does.
+  constructor(onCaption = () => {}, random = Math.random, speaking = () => false) {
+    this.speaking = speaking;
     this.onCaption = onCaption;
     this.random = random;
     this.enabled = true;
@@ -29,6 +36,10 @@ export class Commentary {
     this.current = null;
     this.pending = [];
     this.pick = createPicker(this.random);
+    this.pickTalk = createScriptPicker(this.random);
+    this.talk = null;
+    this.lastTalk = 0;
+    this.goals = new Map();
     this.lastPossessionTeam = null;
     this.lastCategory = new Map();
     this.nextAmbient = 0;
@@ -46,7 +57,7 @@ export class Commentary {
 
   setEnabled(enabled) {
     this.enabled = enabled;
-    this.current = null;
+    this.current = this.talk = this.analysisSlot = null;
     this.pending = [];
     this.nextAmbient = this.now;
     this.onCaption(null);
@@ -68,7 +79,14 @@ export class Commentary {
       parried: player?.action==='parry' || (match.loose && match.players[match.lastTouchPlayer]?.action==='parry'),
       minute: Math.floor(match.time / 60),
       margin: match.score[team] - match.score[1 - team],
-      shots: match.shots[team],
+      shots: match.shots[team], shotsAgainst: match.shots[1 - team],
+      homeGoals: match.score[0], awayGoals: match.score[1],
+      homeShots: match.shots[0], awayShots: match.shots[1],
+      lead: Math.abs(match.score[0] - match.score[1]),
+      leader: teams[match.score[0] >= match.score[1] ? 0 : 1].name,
+      chaser: teams[match.score[0] >= match.score[1] ? 1 : 0].name,
+      goals: this.goals.get(player?.id) ?? 0,
+      keeper: player?.slot === 0, tacticKey: settings?.tactic,
       team: teams[team].name, opponent: teams[1 - team].name,
       score: `${match.score[0]}対${match.score[1]}`,
       clock: `${String(Math.floor(match.time / 60)).padStart(2, '0')}:${String(Math.floor(match.time % 60)).padStart(2, '0')}`,
@@ -84,6 +102,9 @@ export class Commentary {
     const mapping = EVENT_CATEGORIES[title];
     if (!mapping) return;
     let [category, priority] = mapping;
+    const scorer = match.celebration?.scorer;
+    if (scorer != null && title === 'GOAL!') this.goals.set(scorer, (this.goals.get(scorer) ?? 0) + 1);
+    if (scorer != null && title === 'NO GOAL') this.goals.set(scorer, Math.max(0, (this.goals.get(scorer) ?? 0) - 1));
     if (title === 'GOAL!') {
       const team = match.celebration?.team;
       if (team != null) {
@@ -100,7 +121,10 @@ export class Commentary {
     const since = this.now - (this.lastCategory.get(category) ?? -100);
     if (since < (priority >= 80 ? .6 : 5)) return;
     const item = { category, context, priority, expires: this.now + (priority >= 80 ? 4 : 1.6) };
-    if (!this.current || priority > this.current.priority || (this.now >= this.current.until && priority >= this.current.priority)) {
+    // Only something bigger cuts a sentence short; a talk lets a throw-in go by.
+    const cuts = this.current && priority > this.current.priority
+      && (this.current.talk ? priority > 60 && category !== 'throwIn' : priority >= 40);
+    if (!this.current || cuts || (turnOver(this.current, this.now, this.speaking) && !this.talk?.turns.length && priority >= this.current.priority)) {
       this.show(item);
     } else if (priority >= 40) {
       this.pending = this.pending.filter(p => p.category !== category && p.expires > this.now);
@@ -114,68 +138,59 @@ export class Commentary {
     const lines = COMMENTARY_BANK[item.category] ?? RULES_BANK[item.category];
     // Avoid recently used lines and the same opening (ids come in fives) on consecutive calls.
     const line = lines[this.pick(item.category, lines.length, i => Math.floor(Number(lines[i].id.split('-').at(-1)) / 5))];
-    const text = fillTemplate(line.text, item.context);
-    this.current = { ...item, id: line.id, text, role: 'play', until: this.now + Math.max(3.4, Math.min(7, text.length / 12)) };
+    const cutIn = this.current?.talk && !turnOver(this.current, this.now, this.speaking) && SUDDEN.has(item.category);
+    const text = (cutIn ? 'おっと、' : '') + fillTemplate(line.text, item.context);
+    this.talk = this.analysisSlot = null;
+    this.current = { ...item, id: line.id, text, role: 'play', from: this.now, until: this.now + Math.max(3.4, Math.min(7, text.length / 12)) };
     this.lastCategory.set(item.category, this.now);
     this.nextAmbient = this.current.until + .4;
-    this.onCaption({ text, clock: item.context.clock, category: item.category, id: line.id, role: 'play' });
-    // Major moments earn an analyst follow-up: once this call ends, the
-    // second voice explains the meaning and background (see showAnalysis).
-    if (item.priority >= 55 && ANALYSIS_BANK[item.category]) {
-      this.analysisSlot = { category: item.category, context: item.context, expires: this.current.until + 2.5 };
+    this.caption(this.current);
+    // Major moments are talked over once this call ends (see startTalk).
+    if (item.priority >= 55 && TALK_BANK[item.category]) {
+      this.analysisSlot = { category: item.category, context: item.context, expires: this.current.until + 2.5, spoken: this.current.spoken };
     }
   }
 
-  showAnalysis(slot) {
-    let lines = ANALYSIS_BANK[slot.category];
-    const {minute, margin} = slot.context;
-    if(slot.category==='save' && slot.context.parried){
-      lines=['{player}は片手で外へ逃がしました。次はこぼれ球への反応です。',
-        '捕りにいかずにコースを変えました。守備陣はもう一度ボールの位置を確認したいですね。'];
-    } else if (slot.category === 'goalLead' && minute >= 80) {
-      lines = ['{minute}分で均衡が破れました。{opponent}は同点を狙う人数を、どこで前に出すかです。',
-        '残り時間の短い中で{player}の勝ち越し弾。{team}は奪った次の一本を大事にしたいですね。'];
-    } else if (slot.category === 'goalLead' && slot.context.score !== '0対0') {
-      lines = ['決めたのは{player}。{minute}分で{score}、{opponent}はここから一点を追います。',
-        '{team}が一点リード。ここからは{opponent}が前に出る分、その背後にスペースができます。'];
-    } else if (slot.category === 'equalizer') {
-      lines = ['{player}が取り返して{score}。次に一点を取った側が前に出ます。',
-        '{minute}分、ここで追いつきました。{opponent}は再開直後のボールを落ち着かせたいですね。'];
-    } else if (slot.category === 'shot' && slot.context.shots > 0) {
-      lines = ['今ので{team}のシュートは{shots}本目。次はどの位置から打てるでしょう。',
-        '{team}はこれでシュート{shots}本。こぼれ球に誰が先に入るかも見どころです。'];
-    } else if (slot.category === 'halftime' && margin === 0) {
-      lines = ['前半を終えて{score}。後半の最初の一点で、追う側と守る側が分かれます。',
-        '同点で折り返します。後半は立ち上がりのプレスの高さに注目です。'];
-    }
-    if (!lines) return false;
-    if (this.now - (this.lastAnalysis.get(slot.category) ?? -100) < 18) return false;
-    const i = this.pick('analysis:' + lines[0], lines.length);
-    this.lastAnalysis.set(slot.category, this.now);
-    const text = fillTemplate(lines[i], slot.context);
-    this.current = { category: `analysis:${slot.category}`, context: slot.context, priority: 30,
-      id: `analysis-${slot.category}-${i}`, text, role: 'analysis',
-      until: this.now + Math.max(3.4, Math.min(8, text.length / 11)) };
-    this.nextAmbient = this.current.until + .4;
-    this.onCaption({ text, clock: slot.context.clock, category: this.current.category, id: this.current.id, role: 'analysis' });
+  // The two talk it over: `turns` are read out in order until a bigger moment.
+  startTalk(category, context) {
+    const turns = this.pickTalk(TALK_BANK[category], context);
+    if (!turns) return false;
+    this.talk = { category, context, turns };
+    this.lastAnalysis.set(category, this.now);
+    this.nextTurn();
     return true;
+  }
+
+  nextTurn() {
+    const { category, context, turns } = this.talk, turn = turns.shift();
+    this.lastTalk = this.now;
+    this.current = { category: `talk:${category}`, context, priority: 30, talk: true, id: `talk-${category}`, ...turn,
+      from: this.now, until: this.now + turnSeconds(turn.text) };
+    this.nextAmbient = this.current.until + .4;
+    this.caption(this.current);
+  }
+
+  caption({ text, context, category, id, role }) {
+    this.current.spoken = this.onCaption({ text, clock: context.clock, category, id, role }) === true;
   }
 
   update(dt, match, teams, playing) {
     if (!this.enabled || (!playing && !match.ended)) return;
     this.now += dt;
-    if (this.current && this.now >= this.current.until) {
-      this.current = null;
-      this.onCaption(null);
-      this.pending = this.pending.filter(p => p.expires > this.now);
-      if (this.pending.length) this.show(this.pending.shift());
-      else if (this.analysisSlot) {
+    if (this.current && turnOver(this.current, this.now, this.speaking)) {
+      if (this.talk?.turns.length) this.nextTurn();
+      else {
         const slot = this.analysisSlot;
-        this.analysisSlot = null;
-        if (this.now <= slot.expires) this.showAnalysis(slot);
+        this.current = this.talk = this.analysisSlot = null;
+        this.onCaption(null);
+        this.pending = this.pending.filter(p => p.expires > this.now);
+        // The talk about a big moment comes before leftovers of routine play.
+        const urgent = this.pending[0]?.priority > 60;
+        const talks = slot && !urgent && this.now <= slot.expires + (slot.spoken ? 5 : 0)
+          && this.now - (this.lastAnalysis.get(slot.category) ?? -100) >= 18 && this.startTalk(slot.category, slot.context);
+        if (!talks && this.pending.length) this.show(this.pending.shift());
       }
     }
-    if (this.analysisSlot && this.now > this.analysisSlot.expires) this.analysisSlot = null;
     const context = this.context(match, teams);
     const state = {
       flight: match.flight, control: match.control, duel: match.duel, loose: !!match.loose,
@@ -205,6 +220,8 @@ export class Commentary {
       return;
     }
     if (match.pause || match.setPiece || !match.owner) return;
+    // A quiet spell: the two chat about how the game is going.
+    if (this.now - this.lastTalk > CHAT_GAP && this.random() < .7 && this.startTalk('chat', context)) return;
     const p = match.owner;
     const options = ['dribble'];
     if (p.slot === 0) options.splice(0, 1, 'goalkeeper');

@@ -134,3 +134,4 @@ footer{border-top:1px solid #394853;margin-top:30px;padding-top:18px;display:fle
 #viewport.on-air .event-toast.score-event strong{font-size:clamp(20px,2.4vw,32px)}
 #viewport.on-air #event-big-score{font-size:clamp(26px,3vw,40px)}
 #viewport.replaying .event-toast{visibility:hidden}
+.commentary b{color:#ffd27a;margin-right:8px;font-weight:600}.commentary.analyst b{color:#8fd0ff}
