@@ -1,5 +1,7 @@
 import { playerNames } from './simulation.js';
 import { announcerName, createPicker, fillTemplate } from '../src/announcer-name.js';
+import { createScriptPicker } from '../src/booth.js';
+import { TALKS } from './commentary-talk.js';
 // Contextual, non-repeating play calls; rendering and speech use the same line.
 const CALLS={
  pass:[
@@ -164,7 +166,7 @@ const ANALYSIS={
   '休ませるだけでなく、次の一本の攻め方を決める時間になります。',
  ],
  score:[
-  '決めた{player}は{position}、{height}センチ。得点だけでなく、相手のヘルプを引き付ける存在感が{team}の攻撃を助けています。',
+  '決めた{player}は{position}、{height}センチ。この高さで外からも中からも攻められるのは{team}の強みです。',
   'これで{score}。{team}は攻撃を終えて、相手の最初のパスをどう守るかです。',
   '{player}の{points}点が入りました。次は{team}が守る番です。',
   '背番号{number}の{player}、この一本でチームに{points}点を持ち帰りました。',
@@ -205,8 +207,11 @@ const ANALYSIS={
   '{position}同士の距離感が良いんです。近いようでいて、相手一人では両方を見切れません。',
  ],
 };
+// The booth says the city, not the full club name.
+const CITIES={tokyo:'東京',osaka:'大阪',seoul:'ソウル'};
 const POSITIONS=['ポイントガード','シューティングガード','スモールフォワード','パワーフォワード','センター'];
 export function createBasketballCommentary(random=Math.random) {
+  const pickTalk=createScriptPicker(random);
   const pickCall=createPicker(random), pickAnalysis=createPicker(random);
   const build=(type,details,match,teams,bank,pick)=>{
     let category=type==='score'&&details.dunk?'dunkScore':type;
@@ -220,8 +225,6 @@ export function createBasketballCommentary(random=Math.random) {
       else if(margin>0 && margin<details.points)category='leadChange';
     }
     if(type==='shot' && bank===CALLS && match?.shotClock>0 && match.shotClock<=5)category='clockShot';
-    const lines=bank[category];
-    if(!lines)return '';
     const name=player=>{
       const squad=teams[player?.team];
       if(!squad)return '選手';
@@ -231,8 +234,8 @@ export function createBasketballCommentary(random=Math.random) {
     };
     const player=match?.players?.[details.player]??null;
     const target=match?.players?.[details.target]??null;
-    const team=teams[details.team]?.name??'攻撃側';
-    const n=pick(category,lines.length);
+    const called=squad=>CITIES[squad?.id]??squad?.name;
+    const team=called(teams[details.team])??'攻撃側';
     const values={
       player:name(player),receiver:name(target),victim:name(match?.players?.[details.victim]),team,
       score:match?.score?.join('対')??'0対0',
@@ -242,6 +245,20 @@ export function createBasketballCommentary(random=Math.random) {
       position:player?POSITIONS[player.slot]??'':'',
       number:player?.number??'',
     };
+    if(bank===TALKS){
+      const lead=score?Math.abs(score[0]-score[1]):0, ahead=score&&score[1]>score[0]?1:0, side=details.team??0;
+      Object.assign(values,{side,margin:margin||0,gap:Math.abs(margin||0),lead,total:score?score[0]+score[1]:0,
+        opponent:called(teams[1-side])??'相手',leader:called(teams[ahead]),chaser:called(teams[1-ahead]),
+        scored:match?.points?.[details.player]??0,threes:match?.threes?.[side]??0,rebounds:match?.rebounds?.[side]??0,
+        run:match?.run?.points??0,runTeam:match?.run?.team,teamFouls:match?.teamFouls?.[side]??0,
+        left:details.left??0,quarter:match?.quarter??1,clock:match?.clock??0});
+      const scripts=TALKS[details.chat?'chat':category];
+      return pickTalk(scripts,values)?.map(turn=>turn.text==='*'?{...turn,text:describe.analysis(type,details,match,teams)}:turn)
+        .filter(turn=>turn.text)??null;
+    }
+    const lines=bank[category];
+    if(!lines)return '';
+    const n=pick(category,lines.length);
     let line=fillTemplate(lines[n],values);
     if(bank===ANALYSIS && type==='score' && match?.quarter>=4 && match.clock<=60 && Math.abs(margin)<=3){
       const seconds=Math.ceil(match.clock);
@@ -258,5 +275,8 @@ export function createBasketballCommentary(random=Math.random) {
   }
   // Second voice: analysis for the same event, spoken after the call.
   describe.analysis=(type,details={},match=null,teams=[])=>build(type,details,match,teams,ANALYSIS,pickAnalysis);
+  // The conversation that follows, as turns for the booth (or null). With
+  // `chat` in the details it is about the game instead of this play.
+  describe.talk=(type,details={},match=null,teams=[])=>build(type,details,match,teams,TALKS);
   return describe;
 }

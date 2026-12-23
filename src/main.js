@@ -10,7 +10,6 @@ const teams=[countries[0],countries[1]];let activeTeam=0,playing=true,speed=1,to
 const arenaAudio=new ArenaAudio();
 arenaAudio.speechRate=2.14; // 1.5x the previous 1.43 Japanese play-by-play rate.
 arenaAudio.voicePreference='male'; // Prefer installed Japanese male voices.
-let lastCaptionSpeech=0;
 function toast(title,subtitle){
   const el=$('event-toast');
   const central=['KICK OFF','GOAL!','GOAL KICK','CORNER KICK','THROW IN','FOUL','HALF TIME','SECOND HALF','FULL TIME','OFFSIDE','YELLOW CARD','RED CARD','PENALTY','VAR CHECK','NO GOAL'].includes(title);
@@ -42,15 +41,13 @@ const commentary=new Commentary(caption=>{
   // Two-person booth: play-by-play (実況) and analyst (解説) are labelled
   // separately and spoken by two different male voices.
   const label=document.querySelector('.commentary-label');
-  if(label?.firstChild)label.firstChild.textContent=caption?.role==='analysis'?'解説 ':'実況 ';
+  const analyst=caption?.role==='analysis';
+  if(label?.firstChild)label.firstChild.textContent=analyst?'解説・大沢 ':'実況・桜井 ';
   $('commentary').classList.toggle('speaking',!!caption);
-  if(caption&&arenaAudio.commentaryEnabled&&playing&&!highlights?.active){
-    const now=Date.now();
-    const decisive=['goal','equalizer','goalLead','fulltime'].includes(caption.category);
-    if((decisive || now-lastCaptionSpeech>2300) &&
-      arenaAudio.speak(caption.text,decisive,caption.role,caption.category))lastCaptionSpeech=now;
-  }
-});
+  $('commentary').classList.toggle('analyst',analyst);
+  // The voice reads exactly what the subtitle shows; the next turn waits for it.
+  return !!caption&&playing&&arenaAudio.speak(caption.text,true,caption.role,caption.category);
+},Math.random,()=>!!arenaAudio.speech);
 new ResizeObserver(entries=>{const height=entries[0].contentRect.height;$('viewport').style.setProperty('--caption-offset',Math.ceil(height+40)+'px')}).observe($('commentary'));
 const match=new Match((title,subtitle)=>{toast(title,subtitle);commentary.event(title,match,teams);highlights.event(title,match)});assignProfiles(match,teams);let displayMatch=match;let scene;
 try{scene=new StadiumScene($('viewport'),match,teams);$('loading').remove()}catch(error){$('loading').textContent='3D表示を開始できませんでした。WebGL対応ブラウザで開いてください。';console.error(error)}

@@ -4,6 +4,7 @@ import { ArenaScene } from './scene.js';
 import { ArenaAudio } from './audio.js';
 import {Highlights} from './highlights.js';
 import {createBasketballCommentary} from './commentary.js';
+import {Booth} from '../src/booth.js';
 
 const $ = id => document.getElementById(id);
 let squads = [SQUADS[0], SQUADS[1]];
@@ -15,13 +16,33 @@ arenaAudio.speechRate=2.0; // Faster play-by-play than the 1.43 default; the ana
 const describePlay=createBasketballCommentary();
 const highlights=new Highlights();
 let displayMatch;
-let eventSeq=0, holdCallUntil=0;
+let holdCallUntil=0;
+// The booth decides who has the microphone; subtitle and voice always match.
+const booth=new Booth(turn=>{
+  showCaption(turn.role,turn.text);
+  const spoken=playing&&(turn.talk?arenaAudio.speak(turn.text,true,turn.role)
+    :arenaAudio.onEvent(turn.type,{...turn.info,commentary:turn.text,cut:true}));
+  if(!spoken&&arenaAudio.speech)arenaAudio.stopSpeech();
+  return spoken;
+},()=>!!arenaAudio.speech);
+function showCaption(role,text){
+  const who=document.createElement('b');
+  who.textContent=role==='analysis'?'解説・黒木':'実況・桜井';
+  $('commentary').classList.toggle('analyst',role==='analysis');
+  $('commentary').replaceChildren(who,text);
+}
+// How much each call matters: 55 and up may cut into a conversation.
+// A plain shot does not, its result does.
+const RANKS={score:100,fulltime:100,quarter:95,dunk:75,block:75,foul:72,charge:72,violation:72,timeout:72,steal:70,
+  freeThrowStart:65,freeThrowMade:65,freeThrowMissed:65,freeThrowAttempt:50,shot:54,miss:54,out:50,substitution:50,rebound:45,feint:45,pass:10,inbound:10};
+// Seconds since the last conversation before this play may start another.
+const TALK_GAPS={score:3,fulltime:0,quarter:0,timeout:2,block:3,charge:3,foul:7,steal:7,freeThrowMade:9,feint:10,rebound:10,miss:9};
+const CHAT_GAP=6;
 const TITLES={dunk:'DUNK ATTEMPT',fulltime:'FULL TIME',foul:'PERSONAL FOUL',freeThrowStart:'FREE THROWS',
   freeThrowAttempt:'AT THE LINE',freeThrowMade:'FREE THROW GOOD',freeThrowMissed:'FREE THROW MISSED',violation:'SHOT CLOCK',
   block:'BLOCKED!',charge:'OFFENSIVE FOUL',out:'OUT OF BOUNDS',timeout:'TIMEOUT',substitution:'SUBSTITUTION',
   steal:'STEAL!',rebound:'REBOUND',shot:'SHOT ATTEMPT',feint:'CROSSOVER!',pass:'PASS'};
 const FEINT_TITLES={cross:'CROSSOVER!',legs:'BETWEEN THE LEGS!',behind:'BEHIND THE BACK!',hesi:'HESITATION!',spin:'SPIN MOVE!',stepback:'STEP BACK!'};
-const ANALYSIS_TYPES=['score','dunk','shot','miss','rebound','steal','foul','feint','freeThrowMade','pass','block','charge','timeout'];
 function displayEvent(type, info) {
   const major = ['score','quarter','fulltime','violation','foul','freeThrowStart','freeThrowMade','freeThrowMissed','block','charge','timeout'].includes(type);
   // Keep a decisive caption readable even when the simulation immediately
@@ -30,7 +51,6 @@ function displayEvent(type, info) {
     arenaAudio.react(type);
     return;
   }
-  const seq=++eventSeq;
   if(major)holdCallUntil=performance.now()+2200;
   const title=type==='score'?(info.oop?'ALLEY-OOP!':info.dunk?'SLAM DUNK!':info.andOne?'AND ONE!':info.points===3?'THREE POINTS!':'TWO POINTS!')
     : type==='quarter' ? (info.overtime?'OVERTIME':'END OF Q'+info.completed) : type==='violation'&&info.kind==='travel' ? 'TRAVELING' : type==='feint' ? FEINT_TITLES[info.style] ?? TITLES.feint : TITLES[type] ?? 'PLAY ON';
@@ -56,19 +76,13 @@ function displayEvent(type, info) {
     description = squads[info.team].code + ' · ' + info.attempt + '/' + info.total +
       ' · ' + match.score.join(' : ');
   }
-  $('commentary').textContent=narration;
-  arenaAudio.onEvent(type,{...info,commentary:narration});
-  // Analyst follow-up: a few seconds later the second voice explains the
-  // meaning of the play and the background behind it, unless a newer play
-  // has already taken the microphone.
-  if (ANALYSIS_TYPES.includes(type)) {
-    const analysis=describePlay.analysis(type,info,match,squads);
-    if (analysis) setTimeout(()=>{
-      if (seq!==eventSeq||!playing)return;
-      $('commentary').textContent='【解説】'+analysis;
-      if (arenaAudio.commentaryEnabled) arenaAudio.speak(analysis,false,'analysis');
-    },3000);
-  }
+  // A pass is a moment to chat about the game instead of calling it.
+  if(type==='pass'&&booth.now-booth.lastTalk>CHAT_GAP&&Math.random()<.6)
+    booth.chat(describePlay.talk(type,{...info,chat:true},match,squads));
+  const talks=booth.now-booth.lastTalk>=(TALK_GAPS[type]??Infinity)&&booth.takes(RANKS[type]??50);
+  const called=booth.call({type,info,text:narration,rank:RANKS[type]??50},
+    talks?describePlay.talk(type,info,match,squads):null);
+  if(!called||!arenaAudio.commentaryEnabled||!playing)arenaAudio.react(type);
   if (type === 'pass' || type === 'shot' || type === 'rebound' || type === 'miss' || type === 'inbound') return;
   $('event-title').textContent = title;
   $('event-subtitle').textContent = description;
@@ -101,7 +115,7 @@ function showBadge(text) {
 }
 $('replay-badge').addEventListener('click', () => highlights.skip());
 function restart() {
-  eventSeq++;
+  booth.clear();
   holdCallUntil=0;
   arenaAudio.stopSpeech();
   highlights.reset();
@@ -112,7 +126,7 @@ function restart() {
   setPlaying(true);
   clearTimeout(toastTimer);
   $('event-toast').classList.remove('visible');
-  $('commentary').textContent = 'ティップオフ！ ボールがコートを動き始める。';
+  showCaption('play', 'ティップオフ！ ボールがコートを動き始める。');
   updateUI();
 }
 bindTeamSelects(SQUADS, squads, item => item.name, () => {
@@ -256,7 +270,7 @@ function animate(now) {
     showBadge(!r ? '' : r.instant ? `REPLAY ${r.cut + 1} / ${r.total} · 別角度　スキップ ▸` : `TOP PLAYS ${r.index + 1} / ${r.clips}　次へ ▸`);
     if (highlights.finished) { setPlaying(false); $('live-label').textContent = 'FINAL SCORE'; }
   } else if (match.ended && playing && highlights.finished) setPlaying(false);
-  if(playing)arenaAudio.update(dt,match,'basketball');
+  if(playing){booth.update(dt);arenaAudio.update(dt,match,'basketball');}
   scene?.update(dt, playing && !match.ended ? dt * speed * 1.3 * (displayMatch.replay ? .4 : 1) : 0, displayMatch);
   $('viewport').classList.toggle('on-air', !!scene?.onAir);
   $('viewport').classList.toggle('replaying', !!displayMatch.replay);

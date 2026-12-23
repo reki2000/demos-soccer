@@ -26,3 +26,4 @@
 @media(max-width:680px){header{gap:8px;padding:0 3%}.sport-switch{gap:3px}.sport-switch a{padding:11px 8px;font-size:9px}.engine{display:none}.brand{font-size:17px;gap:5px}.brand-icon{width:24px;height:27px;font-size:21px}}
 #viewport{--deck-accent:#d4eb87;--deck-ink:#1d2a14;--deck-surface:#142019}
 }
+.commentary-subtitles.analyst .commentary-label{color:#8fd0ff}

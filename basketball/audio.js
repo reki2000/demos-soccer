@@ -357,12 +357,14 @@ export class ArenaAudio {
     this.react(type);
     if(!this.commentaryEnabled||!this.playing||!ANNOUNCE_TYPES.has(type))return;
     const now=Date.now();
-    const urgent=['score','fulltime','block'].includes(type);
+    const urgent=details?.cut||['score','fulltime','block'].includes(type);
     if(this.speed>1&&!['score','fulltime','foul'].includes(type))return;
     if(now-this.lastSpoken<1300&&!urgent)return;
     const line=details?.commentary;
     if(!line)return;
-    if(this.speak(line,urgent,'play',type))this.lastSpoken=now;
+    if(!this.speak(line,urgent,'play',type))return false;
+    this.lastSpoken=now;
+    return true;
   }
   dispose() {
     this.setCommentary(false);
