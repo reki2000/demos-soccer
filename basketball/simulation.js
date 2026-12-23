@@ -276,6 +276,7 @@ export class BasketballMatch {
       player.roam=1.8;
       player.targetX=state.line.x;player.targetZ=state.line.z;
       mate=showForInbound(this,state,state.line);
+      state.mate=mate?.id;
       const ready=dist(player,state.line)<.4 && dist(player,mate)<8.5;
       if(!ready && state.time-state.lineAt<4.5)return;
     }
@@ -297,9 +298,16 @@ export class BasketballMatch {
   movePlayers(dt) {
     updateMovement(this, dt);
   }
+  // Eyes first: the dribble goes on while the passer finds his man.
+  lookToPass(from) {
+    const finisher = lobTarget(this, from), lob = !!finisher && this.random() < .22;
+    const to = lob ? finisher : chooseReceiver(this, from);
+    this.passing = { from: from.id, to: to.id, lob, time: dist(from, this.nearestDefender(from)) < 1.3 ? .18 : .36 };
+  }
   pass(target = null) {
     if (!this.owner || this.flight) return;
     const from = this.owner;
+    this.passing = null;
     const finisher = target ? null : lobTarget(this, from);
     if (finisher && this.random() < .22) { throwLob(this, from, finisher); return; }
     const recipient = target ?? chooseReceiver(this, from);
@@ -762,7 +770,28 @@ export class BasketballMatch {
   }
   update(dt) {
     if (this.ended || !Number.isFinite(dt) || dt <= 0) return;
-    dt = Math.min(dt, .15);
+    this.advance(Math.min(dt, .15));
+    this.updateGaze();
+  }
+  // Whom the man with the ball is looking at, by id: his receiver until the
+  // pass is on its way, or a team-mate now and then while he dribbles.
+  updateGaze() {
+    for (const p of this.players) p.eyeOn = null;
+    const f = this.flight, restart = this.scoredInbound ?? this.ballReturn, p = this.owner;
+    if (f?.kind === 'pass') {
+      const from = this.players[f.from];
+      if (from.act?.name === 'pass' && from.act.t < PASS_GATHER + .2) from.eyeOn = f.to;
+    } else if (restart) {
+      if (restart.phase === 'held') this.players[restart.picker].eyeOn = restart.mate ?? null;
+    } else if (p && !this.pause && !this.freeThrows && !p.fall) {
+      const beat = p.animTime * .4 + p.id * .37;
+      if (this.passing?.from === p.id) p.eyeOn = this.passing.to;
+      else if (!p.feint && !['drive', 'break', 'finish'].includes(p.plan) && beat % 1 < .4) {
+        p.eyeOn = p.team * 5 + (p.slot + 1 + Math.floor(beat) % 4) % 5;
+      }
+    }
+  }
+  advance(dt) {
     this.elapsed += dt;
     if (this.moment) this.moment.t += dt;
     updateBump(this,dt);
@@ -841,6 +870,17 @@ export class BasketballMatch {
       this.steal(defender.team, defender.id);
       return;
     }
+    if (this.passing) {
+      const { from, to, lob } = this.passing;
+      if (from !== carrierNow.id) this.passing = null;
+      else {
+        if ((this.passing.time -= dt) > 0 && this.shotClock > .6) return;
+        const finisher = lob ? lobTarget(this, carrierNow) : null;
+        if (finisher?.id === to) { this.passing = null; throwLob(this, carrierNow, finisher); }
+        else this.pass(this.players[to]);
+        return;
+      }
+    }
     this.decision -= dt;
     // See a feint and its first strides through before picking up the ball.
     if (carrierNow.feint && this.shotClock > 2) this.decision = Math.max(this.decision, .35);
@@ -894,7 +934,7 @@ export class BasketballMatch {
       carrier.thinkIn = 1.5;
       this.decision = 1.1 + this.random() * .75;
     } else {
-      this.pass();
+      this.lookToPass(carrier);
     }
   }
   // Once the game is over only the celebrations go on.

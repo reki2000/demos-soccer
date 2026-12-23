@@ -11,6 +11,7 @@ import { runningLegPose, LEG_LENGTHS } from './leg-gait.js';
 import { jumpHeight, LANDING } from './athletic-motion.js';
 import { BALL_RADIUS, PASS_CATCH } from './ball-motion.js';
 import { strideOf } from './tactics.js';
+import { COURT } from './court.js';
 
 // Layers, bottom to top: running or defensive footwork, stance and jump,
 // arms, gestures and falls, then both hands reaching the actual ball.
@@ -250,19 +251,32 @@ export function poseAthlete(model, p, match, dt) {
   }
 }
 
-function lookAround(model, p, { ball, owner, shooting }, down, step) {
+function lookAround(model, p, { match, ball, owner, shooting }, down, step) {
   const { pelvis, torso, head } = model;
   const dx = ball.x - p.x, dz = ball.z - p.z, gap = Math.hypot(dx, dz);
   const bearing = Math.atan2(dx, dz) - model.g.rotation.y;
   // The ball-handler keeps the eyes up; everyone else tracks the ball.
-  const yaw = owner ? 0 : .80 * Math.sin(bearing) * Math.min(gap, 1);
-  const lift = owner ? 0 : Math.atan2(ball.y - p.height * .92, Math.max(gap, 1.2));
-  const gaze = damp(step, 9);
+  let yaw = owner ? 0 : .80 * Math.sin(bearing) * Math.min(gap, 1);
+  let lift = owner ? 0 : Math.atan2(ball.y - p.height * .92, Math.max(gap, 1.2));
+  // A passer turns his face to the receiver before the ball goes, and a
+  // shooter keeps his eyes on the ring.
+  const mate = p.eyeOn == null ? null : match.players[p.eyeOn];
+  if (mate) {
+    yaw = clamp(angleDelta(Math.atan2(mate.x - p.x, mate.z - p.z), model.g.rotation.y), -1.5, 1.5);
+    lift = 0;
+  } else if (shooting) {
+    const rim = { x: Math.sign(Math.sin(p.heading ?? 0) || 1) * COURT.basketX, z: 0 }, far = Math.hypot(rim.x - p.x, p.z);
+    if (far > .8) { yaw = angleDelta(Math.atan2(rim.x - p.x, -p.z), model.g.rotation.y); lift = Math.atan2(COURT.rimHeight - p.height * .92 - (p.jump ? .4 : 0), far); }
+  }
+  model.eyes = lerp(model.eyes ?? 0, mate ? 1 : 0, damp(step, 9));
+  const gaze = damp(step, mate ? 13 : 9);
   model.gazeYaw = lerp(model.gazeYaw ?? 0, yaw, gaze);
   model.gazePitch = lerp(model.gazePitch ?? 0, -.62 * lift, gaze);
   if (p.emote) return;
   toward(head, 'x', clamp(-(torso.rotation.x + pelvis.rotation.x) * .75 + model.gazePitch, -.8, .5), 1 - down);
-  toward(head, 'y', clamp(model.gazeYaw - (torso.rotation.y + pelvis.rotation.y) * .8, -1.1, 1.1), 1 - down);
+  const chest = clamp(model.gazeYaw * .25, -.3, .3) * model.eyes * (1 - down);
+  torso.rotation.y += chest;
+  toward(head, 'y', clamp(model.gazeYaw - (torso.rotation.y + pelvis.rotation.y) * .8, -1.2, 1.2), 1 - down);
   toward(head, 'z', -(torso.rotation.z + pelvis.rotation.z) * .6, 1 - down);
 }
 

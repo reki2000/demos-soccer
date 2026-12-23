@@ -112,17 +112,8 @@ export function createPlayer(p, team) {
     segment(shoulder, .056, .042, .15, skin, -.225);
     const elbow = joint(shoulder, 0, -.30);
     segment(elbow, .046, .03, .26, skin);
-    const hand = mesh(elbow, new THREE.SphereGeometry(keeper?.075:.052,12,8),glove??skin,0,-.285);
-    hand.scale.set(keeper?.97:.8,keeper?1.29:1.25,keeper?.63:.65);
-    const plain=[hand];
-    if(keeper){
-      segment(elbow,.046,.053,.06,trim,-.23);
-      const thumb=mesh(elbow,new THREE.SphereGeometry(.027,8,6),glove,-side*.056,-.277,.02);
-      thumb.scale.set(.72,1.45,.75);
-      thumb.rotation.z=-side*.42;
-      plain.push(thumb);
-    }
-    arms.push({ shoulder, elbow, palm: hand, hand: addHand(elbow, side, glove ?? skin, plain, { y: -.235, size: keeper ? 1.3 : 1 }), side });
+    if (keeper) segment(elbow, .046, .053, .06, trim, -.23);
+    arms.push({ shoulder, elbow, palm: joint(elbow, 0, -.285), hand: addHand(elbow, side, glove ?? skin, { y: -.235, size: keeper ? 1.3 : 1 }), side });
   }
   if (typeof document !== 'undefined' && !['coach', 'referee'].includes(p.role)) {
     const canvas = document.createElement('canvas');

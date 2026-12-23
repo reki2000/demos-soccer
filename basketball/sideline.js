@@ -1,4 +1,5 @@
 import {createReferees} from './referees.js';
+import {fuseModel,fuseStill} from '../src/fuse.js';
 import {createAthlete} from './athlete.js';
 import {poseAthlete} from './athlete-pose.js';
 import {startJump,advanceJumps,advanceActions,gesture} from './athletic-motion.js';
@@ -24,7 +25,7 @@ const JOY=['cheer','archer','fists','flex','clap'];
 function person(id,team,spot,kit,extra={}) {
   const state={id,team,slot:id%5,number:0,height:1.9+.05*(id%5),x:spot.x,z:spot.z,vx:0,vz:0,speed:0,accel:0,turnRate:0,
     heading:Math.PI,phase:id,stride:id,action:'idle',actionTime:0,shootHand:1,animTime:id*1.7,...extra};
-  const model=createAthlete(state,kit);
+  const model=fuseModel(createAthlete(state,kit));
   model.g.traverse(o=>{o.castShadow=false;});
   return {state,model,spot,up:0};
 }
@@ -91,13 +92,15 @@ export function makeSidelines(world,THREE,squads) {
     }
     group.add(one.model.g);reserves.push(one);
   }
+  // Chairs only so far: twelve of them in one draw.
+  fuseStill(group);
   const coaches=layout.coaches.map((c,i)=>{
     const one=person(61+i*3,c.team,c,{id:squads[c.team].id,color:i?0x2c2f3c:0x27343f,trim:i?0x20222c:0x1d2830,suit:true},{height:1.86});
     one.model.g.name=`監督 ${i+1}`;
     group.add(one.model.g);
     return one;
   });
-  let prior=[0,0], cheer=[0,0], big=[false,false];
+  let prior=[0,0], cheer=[0,0], big=[false,false], tick=0;
   const stage=match=>({ball:match.ball,players:match.players,flight:null,ballControl:null,freeThrows:null,owner:null,pause:1,possession:0,elapsed:match.elapsed,ended:match.ended});
 
   function updateReserve(one,match,scene,dt) {
@@ -148,7 +151,14 @@ export function makeSidelines(world,THREE,squads) {
     const scene=stage(match), everyone=[...reserves,...coaches].map(one=>one.state);
     advanceJumps(everyone,dt);
     advanceActions(everyone,dt);
-    for(const one of reserves)updateReserve(one,match,scene,dt);
+    // Men who just sit there are posed every third frame, in turns.
+    reserves.forEach((one,i)=>{
+      one.due=(one.due??0)+dt;
+      if(one.up===0&&!cheer[one.state.team]&&!match.after&&(tick+i)%3)return;
+      updateReserve(one,match,scene,one.due);
+      one.due=0;
+    });
+    tick++;
     for(const one of coaches)updateCoach(one,match,scene,dt);
   }
   const people=[...reserves,...coaches];

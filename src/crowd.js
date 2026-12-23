@@ -2,7 +2,7 @@
 // whose vertex shader seats, stands, claps and waves it, so thousands of
 // people move without touching their matrices again.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lcg } from './seeded.js';
 import { damp } from './math.js';
 
@@ -64,8 +64,11 @@ function bodyGeometry(near) {
     parts.push(part(new THREE.PlaneGeometry(.3, .42).rotateX(-Math.PI / 2).translate(0, HIP + .05, .1), LEGS, { stand: thigh }));
     parts.push(part(new THREE.PlaneGeometry(.28, .45).translate(0, .25, .31), LEGS, { stand: shin }));
   }
-  const geometry = mergeGeometries(parts);
+  const loose = mergeGeometries(parts);
   for (const piece of parts) piece.dispose();
+  // Shared corners run through the vertex shader once, not once per triangle.
+  const geometry = mergeVertices(loose);
+  loose.dispose();
   return geometry;
 }
 
@@ -166,6 +169,7 @@ export function createCrowd(colors, people, seed = 1931) {
     const base = shapes[Number(key.at(-1))], count = members.length;
     const geometry = new THREE.BufferGeometry();
     for (const name of ['position', 'normal', 'lift', 'limb']) geometry.setAttribute(name, base.attributes[name]);
+    geometry.setIndex(base.index);
     const tones = ['skinTone', 'hairTone', 'legTone'].map(name => {
       const attribute = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
       geometry.setAttribute(name, attribute);

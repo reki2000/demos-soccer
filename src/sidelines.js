@@ -2,6 +2,7 @@ import { clamp } from './math.js';
 import * as THREE from 'three';
 import { strideFrequency } from './gait.js';
 import { createPlayer, posePlayer, disposePlayer } from './player.js';
+import { fuseModel, fuseStill } from './fuse.js';
 import { getPlayerProfile } from './roster.js';
 import { disposeObject } from './scene-kit.js';
 import { Official, RAISED, arm, pointAt, pointAlong, whistle, keepClear } from './officials.js';
@@ -24,7 +25,7 @@ export function createActor(id, team, kit, role) {
   if (role === 'referee') {
     state.profile = { ...getPlayerProfile('japan', id % 18), height: 178 + id % 3 * 4, hairColor: REFEREE_HAIR[id % REFEREE_HAIR.length] };
   }
-  return { state, model: createPlayer(state, kit) };
+  return { state, model: fuseModel(createPlayer(state, kit)) };
 }
 
 export function createSidelines(teams) {
@@ -57,6 +58,7 @@ export function createSidelines(teams) {
       box(flag, .29, .25, .01, mat(0xffcf32, { side: THREE.DoubleSide }), .15, -.17, 0);
       box(flag, .145, .125, .012, mat(0xf47b2b), .077, -.11, 0);
       box(flag, .145, .125, .012, mat(0xf47b2b), .222, -.233, 0);
+      fuseStill(flag);
       flag.position.set(0, -.52, .02);
       person.model.arms[1].elbow.add(flag);
     }
@@ -99,6 +101,7 @@ export function createSidelines(teams) {
     staff.push(coach);
     actors.push(coach);
   }
+  fuseStill(furniture);
   return { group, furniture, actors, refs, staff, reserves, elapsed: 0 };
 }
 

@@ -11,10 +11,11 @@ import {formatClock} from '../src/view-controls.js';
 import {updateHands} from '../src/hands.js';
 import {createArena} from './arena.js';
 import * as THREE from 'three';
-import {addMesh as mesh, setCameraMode, initView, placeHalo, frameCamera, fitShot, disposeObject} from '../src/scene-kit.js';
+import {addMesh as mesh, setCameraMode, initView, placeHalo, frameCamera, fitShot, easeResolution, disposeObject} from '../src/scene-kit.js';
 import {createBasketball, createHoopNet} from './equipment.js';
 import { COURT } from './simulation.js';
 import {shadowAppearance} from './shadows.js';
+import {fuseModel} from '../src/fuse.js';
 import {createAthlete} from './athlete.js';
 import {poseAthlete} from './athlete-pose.js';
 import {makeSidelines} from './sideline.js';
@@ -189,7 +190,7 @@ export class ArenaScene {
     this.shadows.forEach(shadow=>disposeObject(shadow));
     this.shadows=this.match.players.map(()=>contactShadow(this.scene,this.shadowTexture,.78));
     this.models = this.match.players.map(p => {
-      const model = createAthlete(p,this.squads[p.team]);
+      const model = fuseModel(createAthlete(p,this.squads[p.team]));
       this.playersGroup.add(model.g);
       return model;
     });
@@ -213,7 +214,7 @@ export class ArenaScene {
     this.match.players.forEach((p,i)=>{
       const old=this.models[i];
       if(old.look===p.look)return;
-      const model=createAthlete(p,this.squads[p.team]);
+      const model=fuseModel(createAthlete(p,this.squads[p.team]));
       model.look=p.look;
       disposeObject(old.g,true);
       this.playersGroup.add(model.g);
@@ -222,6 +223,7 @@ export class ArenaScene {
   }
   // `view` is what the cameras see: the live match, or a recording of it.
   update(dt, gameDt = dt, view = this.match) {
+    easeResolution(this,dt);
     const live=this.match, replay=view!==live;
     if(replay!==this.wasReplay || this.shownCut!==view.replay?.cut) {
       // A cut in time: nobody turns or straightens up from where he was.
