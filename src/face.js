@@ -179,6 +179,9 @@ function resolveMorph(face, seed) {
   p.pupil = .46 + jit(6011, .09);
   p.eyeGap += jit(7331, .002);
   p.noseLift += jit(7337, .002);
+  // Long and narrow heads stay within what a head can be.
+  p.headW = Math.max(.96, p.headW);
+  p.headL = Math.min(1.03, p.headL);
   p.eyeW = Math.max(.82, Math.min(1, p.eyeW));
   // The base model is a stern comic hero: slim the jaw, shorten the chin and
   // keep the type's character without the scowl.
@@ -239,8 +242,9 @@ function morphHair(P, p, afro) {
     }
     y -= profileShift(x, y, z, p); // the hairline stays on the forehead
     if (afro) { // volume on top and behind; the hairline stays on the skin
-      const w = clamp01((z - 4.50) / .20) * clamp01((y + .07) / .18);
-      x *= 1 + .16 * w; y = -.02 + (y + .02) * (1 + .14 * w); z = 4.3 + (z - 4.3) * (1 + .22 * w);
+      // Wider and deeper but hardly taller, or the head turns into an egg.
+      const w = clamp01((z - 4.50) / .16) * clamp01((y + .09) / .18);
+      x *= 1 + .17 * w; y = -.02 + (y + .02) * (1 + .11 * w); z += .035 * w * clamp01((z - 4.6) / .15);
     }
     out[i] = x; out[i + 1] = y; out[i + 2] = z;
   }

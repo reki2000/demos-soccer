@@ -70,12 +70,12 @@ test('hairlines and fringes differ between styles and leave no hole above the fo
 test('forehead, brow and nose bridge differ between face types', () => {
   const profile = type => {
     const face = { ...faceFor([type], 5) }, { skin } = partsOf({ ...getPlayerProfile('japan', 3), hairstyle: 'buzz', face });
-    const at = y => reach(skin, 0, y);
-    return { bridge: at(.42) - at(.32), slope: at(.54) - at(.66) };
+    const at = y => { const z = reach(skin, 0, y); assert.ok(z > 0, `${type}: no skin at ${y}`); return z; };
+    return { bridge: at(.42) - at(.32), slope: at(.54) - at(.63) };
   };
   const asian = profile('eastAsian'), european = profile('european'), african = profile('african'), eastern = profile('middleEast');
   assert.ok(european.bridge > asian.bridge + .02 && eastern.bridge > african.bridge + .02);
-  assert.ok(european.slope > african.slope + .02, `${european.slope} ${african.slope}`);
+  assert.ok(european.slope > african.slope + .02, `slope ${european.slope} ${african.slope}`);
 });
 
 test('eyes and hair vary in colour, and in how much white shows', () => {
@@ -98,4 +98,17 @@ test('eyes and hair vary in colour, and in how much white shows', () => {
     assert.ok(own.size >= 4, `${country}: ${own.size} hair colours`);
   }
   assert.ok(irises.size >= 9 && hairs.size >= 8 && ratios.size >= 10, `${irises.size} ${hairs.size} ${ratios.size}`);
+});
+
+test('no hairstyle or face makes a head much taller than it is wide', () => {
+  const size = profile => {
+    const { skin, hair } = partsOf(profile), box = new THREE.Box3().setFromObject(hair), face = new THREE.Box3().setFromObject(skin);
+    return { crown: box.max.y, depth: box.max.z - box.min.z, tall: Math.max(box.max.y, face.max.y) - face.min.y, wide: box.max.x - box.min.x };
+  };
+  for (const country of ['japan', 'england', 'brazil']) for (let slot = 0; slot < 11; slot++) {
+    const profile = getPlayerProfile(country, slot), plain = size({ ...profile, hairstyle: 'short' }), afro = size({ ...profile, hairstyle: 'afro' });
+    assert.ok(afro.crown < plain.crown + .05, `${country} ${slot}: afro ${afro.crown} over ${plain.crown}`);
+    assert.ok(afro.wide > plain.wide, 'the afro has its volume at the sides');
+    for (const s of [plain, afro]) assert.ok(s.tall / s.wide < 1.75, `${country} ${slot}: ${s.tall / s.wide}`);
+  }
 });
