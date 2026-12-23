@@ -81,7 +81,7 @@ export function poseAthlete(model, p, match, dt) {
   model.yaw ??= facing;
   model.yaw += angleDelta(facing, model.yaw) * (dt === undefined ? 1 : damp(step, guard ? 7 : now.owner || act ? 30 : 13));
   const yaw = model.yaw;
-  g.position.set(p.x, height, p.z);
+  g.position.set(p.x, height + (p.lift || 0), p.z);
   g.rotation.set(0, yaw + (p.spin || 0), 0);
 
   // --- Footwork -----------------------------------------------------------
@@ -282,8 +282,10 @@ function reachBall(model, p, now, { shooting, follow, swipe, holding, hanging })
       palmTo(model, main, ball, side * .10 * (1 - rising), lerp(.02, -.09, rising), lerp(-.03, -.07, rising), 1);
       poseArm(guide, -1.5, .45, -1.0, one ? rising : 0);
       palmTo(model, off, ball, -side * .11, .02, 0, one ? 1 - rising : 1);
-    } else if (hanging && jump?.grip) {
-      target.copy(jump.grip);
+    } else if (hanging && jump?.grip || flight?.dunk && flight.made) {
+      // Through the ring and straight onto it.
+      const { rim } = flight ?? {};
+      target.copy(jump?.grip ?? { x: rim.x - Math.sign(rim.x) * .114, y: rim.y - .16, z: 0 });
       bend.set(shootArm.side * .3, -.4, .6);
       aimLimb(shootArm.shoulder, shootArm.elbow, FOREARM, target, bend, 1);
       poseArm(guide, -1.2, .5, -.8);
@@ -331,6 +333,14 @@ function reachBall(model, p, now, { shooting, follow, swipe, holding, hanging })
       palmTo(model, i, ball, arms[i].side * .10 * (1 - settleIn), lerp(.02, near ? BALL_RADIUS : .02, settleIn), -.02,
         reach * late * (near ? 1 : 1 - settleIn));
     }
+    return;
+  }
+  if (act?.name === 'block' && flight?.kind === 'shot') {
+    // One long arm to the ball, for as long as it is in reach.
+    const i = act.arm ??= (ball.x - p.x) * Math.cos(model.g.rotation.y) - (ball.z - p.z) * Math.sin(model.g.rotation.y) > 0 ? 1 : 0;
+    arms[i].shoulder.getWorldPosition(shoulder);
+    const gap = Math.hypot(shoulder.x - ball.x, shoulder.y - ball.y, shoulder.z - ball.z);
+    palmTo(model, i, ball, 0, .06, -.04, smoothstep(1 - (gap - .75) / .5));
     return;
   }
   if (act?.name === 'rebound' && flight?.kind === 'rebound') {

@@ -78,6 +78,7 @@ test('shot clock expiration records a turnover', () => {
 
 test('quarters switch ends after four periods and swaps directions at halftime', () => {
   const game = new BasketballMatch();
+  game.score = [2, 0]; // a level score would mean overtime
   for (let quarter = 1; quarter <= 4; quarter++) {
     const sign = game.direction(0);
     assert.equal(sign, quarter > 2 ? -1 : 1);
@@ -141,7 +142,7 @@ test('free throw runs exactly one release and ends without a second shot',()=>{
   assert.equal(game.nextTeam,1);
   assert.equal(events.filter(e=>e.type==='freeThrowAttempt').length,1);
   assert.equal(events.filter(e=>e.type==='freeThrowMade').length,1);
-  for(let i=0;i<20;i++)game.update(.15);
+  for(let i=0;i<70&&game.scoredInbound;i++)game.update(.15);
   assert.equal(game.possession,1);
 });
 

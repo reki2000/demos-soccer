@@ -1,3 +1,4 @@
+import { playerNames } from './simulation.js';
 import { announcerName, createPicker, fillTemplate } from '../src/announcer-name.js';
 // Contextual, non-repeating play calls; rendering and speech use the same line.
 const CALLS={
@@ -38,6 +39,24 @@ const CALLS={
   '{team}、強烈なフィニッシュを狙います！',
   'ディフェンスを突破、{player}がリングへ！',
  ],
+ alleyOop:[
+  '放り上げた！ {player}が空中でつかんで、そのまま叩き込む！',
+  'アリウープ！ {player}、息の合った一撃です！',
+  '高いパスに{player}が合わせた！ 会場が総立ちです！',
+ ],
+ andOne:['笛も鳴った！ {player}、決めてなおフリースローです！','ぶつかりながら沈めた{player}！ バスケットカウント！'],
+ block:[
+  '{player}がはたき落とした！ ブロックショット！',
+  '止めた！ {player}、最高到達点でシュートを弾きました！',
+  'ここは通さない！ {player}のブロック！',
+  '{victim}のシュートを{player}が叩き落とす！',
+ ],
+ charge:['オフェンスファウル！ {player}、突っ込んでしまいました。','チャージングの判定。{victim}が体を張って止めました！','笛は{player}のファウル。{victim}が先に入っていました。'],
+ travel:['トラベリング！ {team}、ボールを失います。','足が動いたという判定です。トラベリング。'],
+ out:['ボールはラインの外。{team}ボールで再開です。','コートの外へ出ました。{team}のスローインです。'],
+ timeout:['{team}、ここでタイムアウトを要求。','タイムアウトです。{team}のベンチが選手を集めます。','{team}がタイムアウト。立て直せるか。'],
+ substitution:['5つ目のファウルで交代。代わって{player}が入ります。','ファウルアウトです。コートには{player}。'],
+ overtime:['決着つかず！ 試合は5分間の延長戦に入ります！','同点のまま40分が終了。延長戦です！'],
  clockShot:['ショットクロックは残り{seconds}秒！ {player}が放った！','時間がない、{player}がここで打つ！','残り{seconds}秒でリリース！ リングに届くか。'],
  tie:['{player}、決めた！ これで{score}、同点です！','追いついた！ {player}の{points}点で並びました。','{team}が試合を振り出しに戻した！ {score}です。'],
  leadChange:['逆転！ {player}の一本で{team}が前に出ます！','入った！ 今度は{team}のリードです、{score}！','{player}がひっくり返した！ スコアは{score}！'],
@@ -132,6 +151,18 @@ export const commentaryVariants=CALLS;
 // Placeholders: {player} {receiver} {team} {score} {points} {height}
 // {position} {number}
 const ANALYSIS={
+ block:[
+  '{height}センチの{player}、踏み切りを我慢して最後に手を伸ばしました。{team}の守りの要です。',
+  '相手のシュートを消しただけでなく、次のドライブをためらわせる一本です。',
+ ],
+ charge:[
+  '守る側が先に正面へ入って止まっていれば、ぶつかった攻撃側のファウルになります。',
+  '得点にはなりませんが、相手の攻撃を一つ消す価値のあるプレーです。',
+ ],
+ timeout:[
+  '続けて失点した場面です。一度止めて、守りの約束事を確認したいところです。',
+  '休ませるだけでなく、次の一本の攻め方を決める時間になります。',
+ ],
  score:[
   '決めた{player}は{position}、{height}センチ。得点だけでなく、相手のヘルプを引き付ける存在感が{team}の攻撃を助けています。',
   'これで{score}。{team}は攻撃を終えて、相手の最初のパスをどう守るかです。',
@@ -179,10 +210,13 @@ export function createBasketballCommentary(random=Math.random) {
   const pickCall=createPicker(random), pickAnalysis=createPicker(random);
   const build=(type,details,match,teams,bank,pick)=>{
     let category=type==='score'&&details.dunk?'dunkScore':type;
+    if(bank===CALLS)category=type==='score'&&details.oop ? 'alleyOop' : type==='violation'&&details.kind==='travel' ? 'travel'
+      : type==='quarter'&&details.overtime ? 'overtime' : category;
     const score=details.score??match?.score;
     const margin=score ? score[details.team]-score[1-details.team] : NaN;
     if(type==='score' && bank===CALLS && !details.dunk){
-      if(margin===0)category='tie';
+      if(details.andOne)category='andOne';
+      else if(margin===0)category='tie';
       else if(margin>0 && margin<details.points)category='leadChange';
     }
     if(type==='shot' && bank===CALLS && match?.shotClock>0 && match.shotClock<=5)category='clockShot';
@@ -191,7 +225,8 @@ export function createBasketballCommentary(random=Math.random) {
     const name=player=>{
       const squad=teams[player?.team];
       if(!squad)return '選手';
-      return announcerName(squad.namesJa?.[player.slot],squad.names?.[player.slot],
+      const [roman,ja]=playerNames(squad,player);
+      return announcerName(ja,roman,
         ['tokyo','osaka','seoul'].includes(squad.id));
     };
     const player=match?.players?.[details.player]??null;
@@ -199,7 +234,7 @@ export function createBasketballCommentary(random=Math.random) {
     const team=teams[details.team]?.name??'攻撃側';
     const n=pick(category,lines.length);
     const values={
-      player:name(player),receiver:name(target),team,
+      player:name(player),receiver:name(target),victim:name(match?.players?.[details.victim]),team,
       score:match?.score?.join('対')??'0対0',
       points:details.points??2,
       seconds:Math.ceil(match?.shotClock??0),

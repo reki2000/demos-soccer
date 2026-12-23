@@ -91,7 +91,8 @@ export function bounceBall(b,dt) {
   b.y+=b.vy*dt;b.x+=b.vx*dt;b.z+=b.vz*dt;
   const drag=Math.exp(-dt*.7);
   b.vx*=drag;b.vz*=drag;
-  b.x=clamp(b.x,-13.6,13.6);b.z=clamp(b.z,-7.1,7.1);
+  const beyond=b.wide ? 1.3 : 0; // out of play it rolls on to the front row
+  b.x=clamp(b.x,-13.6-beyond,13.6+beyond);b.z=clamp(b.z,-7.1-beyond,7.1+beyond);
   if(b.y<=FLOOR_BALL) {
     b.y=FLOOR_BALL;
     b.vy=b.vy<-.9 ? -b.vy*.6 : 0;

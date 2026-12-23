@@ -6,6 +6,7 @@ import { COURT } from './court.js';
 import { strideFrequency, strideTempo } from '../src/gait.js';
 import { advanceGlide, isPlanted, startAct } from './athletic-motion.js';
 import { worldToLocal } from './ball-motion.js';
+import { clearPath } from './plays.js';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const SPOTS = [
@@ -55,7 +56,7 @@ export function chooseReceiver(match, from) {
     const progress = Math.max(0, 10 - distance(p, hoop));
     const reach = distance(from, p);
     const score = Math.min(4, openness) * 1.5 + Math.min(3, lane) * 1.4
-      + progress * .55 + (p.plan==='cut'?1.4:0) - Math.abs(reach - 6) * .11
+      + progress * .55 + (p.plan==='cut'||p.plan==='roll'?1.4:0) - Math.abs(reach - 6) * .11
       + Math.sin(match.elapsed * .4 + p.id * 2.3) * .4
       + match.random() * .12;
     return {p, score};
@@ -79,16 +80,24 @@ function offensePlan(match, p, holder) {
       p.thinkIn = .35;
       return;
     }
+    if (clearPath(match, p) && match.shotClock > 2) {
+      // Nobody back: straight to the rim, and the others fill the lanes.
+      p.plan = p.intent = 'break';
+      p.targetX = sign * (COURT.basketX - .8);
+      p.targetZ = clamp(p.z * .3, -.8, .8);
+      p.thinkIn = .3;
+      return;
+    }
     const availableDrive = gap > 1.45 && range > 1.8 && match.shotClock > 4;
     const chance = (match.random() + p.slot * .14) % 1;
-    p.plan = availableDrive && chance < .54 ? 'drive' : 'probe';
+    p.plan = availableDrive && chance < (range > 6.8 ? .30 : .54) ? 'drive' : 'probe';
     if (p.plan === 'drive') {
       p.targetX = sign * (COURT.basketX - Math.max(.78,range-(3.5+chance*2.25)));
       // Advance along one side of the lane rather than all holders taking
       // the same central corridor.
       p.targetZ = clamp(p.z*.45+p.variation*.64,-1.55,1.55);
     } else {
-      p.targetX = sign * (COURT.basketX - clamp(range, 4.5, 7.6));
+      p.targetX = sign * (COURT.basketX - clamp(range, 4.5, 7.8));
       p.targetZ = clamp(p.z + Math.sin(match.elapsed * .65 + p.id) * 1.55, -5.25, 5.25);
     }
     p.intent = p.plan;
@@ -97,10 +106,17 @@ function offensePlan(match, p, holder) {
   }
 
   const selection = (match.random() + p.slot * .19 + Math.sin(p.id) * .09 + 2) % 1;
-  const availableCut = match.players.filter(other => other.team === p.team && other.plan === 'cut').length < 1;
+  const availableCut = match.players.filter(other => other.team === p.team && ['cut', 'roll'].includes(other.plan)).length < 1;
   const ballZ = holder?.z ?? 0;
-  if (availableCut && selection < .2 && match.possessionAge > 1.8) {
-    p.plan = 'cut';
+  const rolling = p.plan === 'screen' && availableCut && selection > .3;
+  if (holder?.plan === 'break') {
+    p.plan = 'break';
+    p.targetX = sign * (COURT.basketX - (p.slot % 2 ? 1.6 : 4.6));
+    p.targetZ = (p.slot % 2 ? -1 : 1) * (2.2 + p.slot * .7);
+    p.thinkIn = .5;
+  } else if (rolling || availableCut && selection < .2 && match.possessionAge > 1.8) {
+    // Off a screen the big man rolls to the rim.
+    p.plan = rolling ? 'roll' : 'cut';
     p.targetX = sign * (COURT.basketX - .95);
     p.targetZ = clamp(p.variation*.85,-1.2,1.2);
     p.thinkIn = 2.8;
@@ -259,20 +275,27 @@ export function setShape(match, team, {walk = false, reset = false} = {}) {
 
 // Accelerated steering rather than teleporting to straight-line waypoints.
 // `pace` replaces the live-play speed limits while the ball is dead.
+// Dead-ball business may lead `roam` metres past the lines; whoever is still
+// out there afterwards walks back in rather than being moved.
+function setBounds(p) {
+  const beyond = Math.max(p.roam || 0, Math.abs(p.x) - COURT_X, Math.abs(p.z) - COURT_Z, 0);
+  p.limitX = COURT_X + beyond; p.limitZ = COURT_Z + beyond;
+}
 export function steer(match, dt, pace) {
+  match.players.forEach(setBounds);
   // Repulsion is evaluated before integration so it changes the movement path.
   const next = [];
   for (const p of match.players) {
     const glide = p.glide ? advanceGlide(p, dt) : null;
     if (glide) {
-      next.push({x: clamp(glide.x,-COURT_X,COURT_X), z: clamp(glide.z,-COURT_Z,COURT_Z),
+      next.push({x: clamp(glide.x,-p.limitX,p.limitX), z: clamp(glide.z,-p.limitZ,p.limitZ),
         vx: clamp((glide.x - p.x) / Math.max(dt,.001), -4.5, 4.5), vz: clamp((glide.z - p.z) / Math.max(dt,.001), -4.5, 4.5)});
       continue;
     }
     // Nobody steers in mid-air or while sliding along the floor.
     if (p.fall || p.jump?.elapsed >= 0) {
       const keep = Math.exp(-dt * (p.fall ? 4.5 : .9)), vx = p.vx * keep, vz = p.vz * keep;
-      next.push({x: clamp(p.x + vx*dt,-COURT_X,COURT_X), z: clamp(p.z + vz*dt,-COURT_Z,COURT_Z), vx, vz});
+      next.push({x: clamp(p.x + vx*dt,-p.limitX,p.limitX), z: clamp(p.z + vz*dt,-p.limitZ,p.limitZ), vx, vz});
       continue;
     }
     let dx = p.targetX - p.x, dz = p.targetZ - p.z;
@@ -281,7 +304,7 @@ export function steer(match, dt, pace) {
     else {dx = dz = 0;}
     let sx = 0, sz = 0;
     for (const other of match.players) {
-      if (other === p) continue;
+      if (other === p || p.bump === other.id || other.bump === p.id) continue;
       const deltaX = p.x - other.x, deltaZ = p.z - other.z;
       const length = Math.hypot(deltaX, deltaZ);
       const preferred = other.team === p.team ? 1.85 : 1.35;
@@ -295,8 +318,9 @@ export function steer(match, dt, pace) {
     // others pause to present for the pass.
     const legs = 2.5 + (p.slot === 0 ? .23 : 0) + (p.id % 3) * .23;
     const pace = Math.min(legs, legs * .86 + (p.id % 4) * .1);
-    let speedCap = p === match.owner ? 2.35 : p.plan === 'cut' ? pace + .65 : pace;
+    let speedCap = p === match.owner ? 2.35 : p.plan === 'cut' || p.plan === 'roll' ? pace + .65 : pace;
     // Explosive first step out of the crossover; a beaten defender can only shuffle.
+    if (p.plan === 'break' && !match.pause) speedCap = p === match.owner ? 3.7 : 3.5;
     if (p.feint && p.feint.t >= .3) speedCap += 1.55;
     if (p.beaten > 0) speedCap *= .45;
     const planted = isPlanted(p) || (p === match.owner && match.ballControl?.mode !== 'dribble');
@@ -313,8 +337,8 @@ export function steer(match, dt, pace) {
     const accelCap = planted ? 13 : p.feint ? p.feint.t >= .3 ? 11 : 8 : 5.1;
     const amount = Math.min(1, accelCap * dt / Math.max(.001, Math.hypot(ax,az)));
     const vx = p.vx + ax * amount, vz = p.vz + az * amount;
-    next.push({x: clamp(p.x + vx*dt,-COURT_X,COURT_X),
-      z: clamp(p.z + vz*dt,-COURT_Z,COURT_Z),vx,vz});
+    next.push({x: clamp(p.x + vx*dt,-p.limitX,p.limitX),
+      z: clamp(p.z + vz*dt,-p.limitZ,p.limitZ),vx,vz});
   }
   for (let i=0;i<match.players.length;i++) {
     const p=match.players[i], n=next[i];
@@ -326,19 +350,21 @@ export function steer(match, dt, pace) {
     const a=match.players[i];
     for(let j=i+1;j<match.players.length;j++) {
       const b=match.players[j];
-      const minGap=a.team===b.team?1.38:1.17;
+      const together=a.bump===b.id||b.bump===a.id;
+      const minGap=together ? .3 : a.team===b.team?1.38:1.17;
       const dx=b.x-a.x,dz=b.z-a.z;
       const d=Math.hypot(dx,dz);
       if(d>=minGap)continue;
       const theta=(i*1.9+j*2.7), nx=d>.001?dx/d:Math.cos(theta),nz=d>.001?dz/d:Math.sin(theta);
       // A body in flight or on the floor holds its line; the others give way.
       const fixedA=isCommitted(a), fixedB=isCommitted(b);
-      const push=fixedA||fixedB ? Math.min((minGap-d)*.505,1.6*dt) : (minGap-d)*.505;
+      const push=fixedA||fixedB ? Math.min((minGap-d)*.505,1.6*dt)
+        : d<.9 ? Math.min((minGap-d)*.505,2.2*dt) : (minGap-d)*.505; // after an embrace: ease apart
       const pushA=fixedA ? 0 : push, pushB=fixedB ? 0 : push;
-      a.x=clamp(a.x-nx*pushA,-COURT_X,COURT_X);
-      a.z=clamp(a.z-nz*pushA,-COURT_Z,COURT_Z);
-      b.x=clamp(b.x+nx*pushB,-COURT_X,COURT_X);
-      b.z=clamp(b.z+nz*pushB,-COURT_Z,COURT_Z);
+      a.x=clamp(a.x-nx*pushA,-a.limitX,a.limitX);
+      a.z=clamp(a.z-nz*pushA,-a.limitZ,a.limitZ);
+      b.x=clamp(b.x+nx*pushB,-b.limitX,b.limitX);
+      b.z=clamp(b.z+nz*pushB,-b.limitZ,b.limitZ);
     }
   }
   for(const p of match.players) {
@@ -346,7 +372,7 @@ export function steer(match, dt, pace) {
     // Collision correction is generally small; apply a smoothed speed cap.
     // Smoothed acceleration and turn rate drive the body's lean and bank in
     // the renderer, so starts, stops and cuts visibly shift the torso.
-    trackSpeed(p, Math.min(3.8, Math.hypot(p.vx,p.vz)), dt);
+    trackSpeed(p, Math.min(4.2, Math.hypot(p.vx,p.vz)), dt);
     p.turnRate = 0;
     // The pass/shot gathering animation owns the facing angle until release.
     // Otherwise running steering would turn the thrower away from the receiver.

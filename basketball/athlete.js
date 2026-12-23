@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {addMesh as mesh} from '../src/scene-kit.js';
 import {addHand} from '../src/hands.js';
+import {shirtTexture} from '../src/kits.js';
 import {buildImportedHead, faceFor, SQUAD_FACE_POOLS, HAIRSTYLES} from '../src/face.js';
 
 const material = (color, roughness = .8) => new THREE.MeshStandardMaterial({color, roughness, flatShading: true});
@@ -20,11 +21,17 @@ export function createAthlete(player, team) {
   pelvis.add(torso);
   const main = material(team.color);
   const trim = material(team.trim);
-  const faceSeed = [...(team.id ?? 'tokyo')].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) + player.id * 31 + player.slot * 7;
+  const faceSeed = [...(team.id ?? 'tokyo')].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) + (player.look ?? player.id) * 31 + player.slot * 7;
   const face = faceFor(SQUAD_FACE_POOLS[team.id] ?? SQUAD_FACE_POOLS.tokyo, faceSeed);
   const skin = material(face.skin);
-  const hairColor = hairColorsB[(player.id * 5 + 2) % hairColorsB.length];
+  const look = player.look ?? player.id;
+  const hairColor = hairColorsB[(look * 5 + 2) % hairColorsB.length];
   skin.flatShading = main.flatShading = false;
+  // A coach wears a suit, a substitute a warm-up top; players the club jersey.
+  const cloth = team.suit ? main : null, sleeve = cloth ?? skin;
+  const jersey = main.clone(), pattern = cloth || player.warmup ? null
+    : shirtTexture({id: 'court-' + team.id, shirt: team.color, pattern: team.pattern, accent: team.accent, accent2: team.accent2});
+  if (pattern) {jersey.map = pattern; jersey.color.set(0xffffff);}
   const shoe = material(player.slot % 2 ? 0xf3f0e6 : 0x27394b);
   const legRatio=.97+.016*player.slot;
   const hipRise=.93*(legRatio-1);
@@ -36,15 +43,13 @@ export function createAthlete(player, team) {
   // Slim athletic torso: narrower waist, still wider left/right than
   // front/back, like a jersey on a lean frame. (Y values are hip-relative.)
   mesh(torso,new THREE.LatheGeometry([
-    [.158,.06], [.167,.09], [.154,.20], [.178,.36], [.197,.48],
+    [.172,.045], [.171,.09], [.154,.20], [.178,.36], [.197,.48],
     [.184,.53], [.125,.58], [.079,.60]
-  ].map(([radius,y])=>new THREE.Vector2(radius,y)),16),main,0,0,0)
+  ].map(([radius,y])=>new THREE.Vector2(radius,y)),16),jersey,0,0,0)
     .scale.set(1.12,1,.84);
-  mesh(torso,new THREE.CylinderGeometry(.168,.158,.16,8),trim,0,.02,0)
+  mesh(torso,new THREE.CylinderGeometry(.158,.164,.16,16),trim,0,.02,0)
     .scale.set(1.08,1,.84);
-  // Jersey detailing: chest stripe and neckline in the trim colour.
-  mesh(torso,new THREE.CylinderGeometry(.184,.178,.05,8),trim,0,.45,0)
-    .scale.set(1.11,1,.83);
+  // Neckline in the trim colour.
   mesh(torso,new THREE.CylinderGeometry(.088,.098,.045,8),trim,0,.585,-.045)
     .scale.set(1,1,.9);
   // The imported head is cut at the jaw line; a slim neck cylinder on
@@ -57,7 +62,7 @@ export function createAthlete(player, team) {
   // Imported CC0 head (shared with soccer), morphed by face type.
   buildImportedHead(head, material, {
     face, skinTone: face.skin, hairColor,
-    hairstyle: HAIRSTYLES[(player.id * 7 + player.slot * 3) % HAIRSTYLES.length],
+    hairstyle: HAIRSTYLES[(look * 7 + player.slot * 3) % HAIRSTYLES.length],
     seed: faceSeed, f: 1.02, seat: -.25,
   });
   const legs = [], arms = [];
@@ -67,17 +72,17 @@ export function createAthlete(player, team) {
     thigh.position.set(side * HIP_WIDTH,0,0);
     thigh.rotation.order = 'ZXY';
     pelvis.add(thigh);
-    mesh(thigh, new THREE.CylinderGeometry(.078,.064,.46,7), skin, 0,-.22,0);
+    mesh(thigh, new THREE.CylinderGeometry(.078,.064,.46,7), sleeve, 0,-.22,0);
     mesh(thigh, new THREE.CylinderGeometry(.092,.078,.21,7), trim, 0,-.055,0);
     // Shorts side stripe in the jersey colour.
     mesh(thigh, new THREE.BoxGeometry(.018,.19,.05), main, side * .088,-.055,0);
     const knee = new THREE.Group();
     knee.position.y = -.47;
     thigh.add(knee);
-    mesh(knee, new THREE.IcosahedronGeometry(.07,1), skin, 0,0,0);
+    mesh(knee, new THREE.IcosahedronGeometry(.07,1), sleeve, 0,0,0);
     mesh(knee, new THREE.LatheGeometry([
       [.044,-.45], [.044,-.36], [.055,-.24], [.067,-.14], [.064,-.07], [.052,0]
-    ].map(([r,y])=>new THREE.Vector2(r,y)),14), skin, 0,0,0);
+    ].map(([r,y])=>new THREE.Vector2(cloth ? .066 : r,y)),14), sleeve, 0,0,0);
     const ankle = new THREE.Group();
     ankle.position.y = -.46;
     knee.add(ankle);
@@ -89,13 +94,14 @@ export function createAthlete(player, team) {
     arm.scale.setScalar(.97+.022*player.slot);
     arm.position.set(side * .222,.54,0);
     torso.add(arm);
-    mesh(arm,new THREE.SphereGeometry(.081,14,10),skin,0,-.035,0).scale.set(1,1.38,.95);
-    mesh(arm,new THREE.CylinderGeometry(.054,.046,.14,7),skin,0,-.17,0);
+    const upper = cloth ?? (player.warmup ? main : skin);
+    mesh(arm,new THREE.SphereGeometry(.081,14,10),upper,0,-.035,0).scale.set(1,1.38,.95);
+    mesh(arm,new THREE.CylinderGeometry(.054,.046,.14,7),upper,0,-.17,0);
     const elbow = new THREE.Group();
     elbow.position.y = -.245;
     arm.add(elbow);
-    mesh(elbow,new THREE.IcosahedronGeometry(.062,1),skin,0,0,0);
-    mesh(elbow,new THREE.CylinderGeometry(.052,.042,.25,7),skin,0,-.125,0);
+    mesh(elbow,new THREE.IcosahedronGeometry(.062,1),sleeve,0,0,0);
+    mesh(elbow,new THREE.CylinderGeometry(.052,.042,.25,7),sleeve,0,-.125,0);
     const wrist = new THREE.Group();
     wrist.position.y=-.255;
     elbow.add(wrist);
@@ -110,11 +116,31 @@ export function createAthlete(player, team) {
     wrist.add(palmPoint);
     arms.push({shoulder:arm, elbow, wrist, palmPoint, side, hand:addHand(wrist,side,skin,plain,{size:1.12})});
   }
-  if (typeof document !== 'undefined') addNumber(torso, player.number);
+  if (typeof document !== 'undefined' && !cloth && !player.warmup) {addNumber(torso, player.number); addChest(torso, player.number, team);}
   const heightScale = player.height / 1.99;
   group.scale.setScalar(heightScale);
   return {g: group, pelvis, torso, head, legs, arms, heightScale, legRatio, hipRise,
     shin: .46, forearm: FOREARM, ground: 0, playerId: player.id};
+}
+
+// Club and number across the chest, on a patch that follows the body.
+function addChest(torso, value, team) {
+  const plate = document.createElement('canvas');
+  plate.width = 256; plate.height = 224;
+  const ctx = plate.getContext('2d');
+  ctx.fillStyle = ctx.strokeStyle = '#' + (team.trim ?? 0x20252c).toString(16).padStart(6, '0');
+  ctx.textAlign = 'center';
+  ctx.font = '900 58px Arial';
+  ctx.fillText(team.city ?? '', 128, 60, 236);
+  ctx.font = '900 142px Arial';
+  ctx.fillText(String(value), 128, 192, 200);
+  const map = new THREE.CanvasTexture(plate);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const patch = mesh(torso, new THREE.CylinderGeometry(.199, .180, .25, 12, 1, true, -.78, 1.56),
+    new THREE.MeshStandardMaterial({map, transparent: true, roughness: .8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2}), 0, .325, 0);
+  patch.scale.set(1.12, 1, .84);
+  patch.castShadow = false;
 }
 
 function addNumber(torso, value) {

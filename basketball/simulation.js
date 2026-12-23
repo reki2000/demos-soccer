@@ -6,6 +6,8 @@ import {startJump,advanceJumps,jumpHeight,airTime,startFall,gesture,startAct,adv
 import {dribblePoint,dribblePeriod,releasePoint,receivePoint,holdPoint,setPoint,gatherPoint,bouncePoint,crossoverPoint,
   worldToLocal,dropBall,bounceBall,blend,controllingHand,
   PASS_GATHER,PASS_CATCH,SHOT_LOAD,SHOT_GATHER,passFlightDuration} from './ball-motion.js';
+import {lobTarget,throwLob,timeLobJump,finishLob,stepBack,callCharge,wantsTimeout,beginTimeout,beginSubstitution,
+  updateDeadBall,showForInbound,planBump,updateBump,updateAftermath} from './plays.js';
 export { COURT } from './court.js';
 // Use the same sample to decide the result and where on the rim the ball hits.
 function shotTarget(origin, hoop, sample, probability) {
@@ -16,20 +18,27 @@ function shotTarget(origin, hoop, sample, probability) {
 }
 
 export const SQUADS = [
-  { id: 'tokyo', name: 'TOKYO BAY HAWKS', code: 'TKY', color: 0x85d6ed, trim: 0x172c43, names: ['Shota Takamura', 'Ryosuke Fujii', 'Kenta Mizuno', 'Yuki Morishita', 'Daichi Nagasawa'],
+  { id: 'tokyo', name: 'TOKYO BAY HAWKS', code: 'TKY', color: 0x85d6ed, trim: 0x172c43, city: 'TOKYO', pattern: 'waves', accent: 0x4aa6cc,
+    bench: [['Haruto Kitagawa', '北川 陽斗'], ['Sota Iwasaki', '岩崎 颯太'], ['Ren Kurokawa', '黒川 蓮']], names: ['Shota Takamura', 'Ryosuke Fujii', 'Kenta Mizuno', 'Yuki Morishita', 'Daichi Nagasawa'],
     namesJa: ['高村 翔太', '藤井 涼介', '水野 健太', '森下 優樹', '長澤 大地'] },
-  { id: 'osaka', name: 'OSAKA CENTRAL BULLS', code: 'OSK', color: 0xefb969, trim: 0x4d2c22, names: ['Takuma Inoue', 'Keisuke Nishida', 'Masato Fujimoto', 'Hiroki Uemura', 'Naoya Ishibashi'],
+  { id: 'osaka', name: 'OSAKA CENTRAL BULLS', code: 'OSK', color: 0xefb969, trim: 0x4d2c22, city: 'OSAKA', pattern: 'pinstripes', accent: 0x8a4a2a,
+    bench: [['Kaito Hamada', '浜田 海斗'], ['Yamato Okuno', '奥野 大和'], ['Riku Tsutsumi', '堤 陸']], names: ['Takuma Inoue', 'Keisuke Nishida', 'Masato Fujimoto', 'Hiroki Uemura', 'Naoya Ishibashi'],
     namesJa: ['井上 拓真', '西田 圭介', '藤本 正人', '上村 裕樹', '石橋 直也'] },
-  { id: 'seoul', name: 'SEOUL RIVER LIONS', code: 'SEL', color: 0xeaa8ab, trim: 0x522d44, names: ['Min-jun Park', 'Jae-hyun Kim', 'Ji-hoon Lee', 'Seung-woo Choi', 'Do-yun Kang'],
+  { id: 'seoul', name: 'SEOUL RIVER LIONS', code: 'SEL', color: 0xeaa8ab, trim: 0x522d44, city: 'SEOUL', pattern: 'sides', accent: 0x9c3f5f,
+    bench: [['Hyun-woo Jung', 'チョン・ヒョヌ'], ['Tae-yang Shin', 'シン・テヤン'], ['Joon-ho Han', 'ハン・ジュノ']], names: ['Min-jun Park', 'Jae-hyun Kim', 'Ji-hoon Lee', 'Seung-woo Choi', 'Do-yun Kang'],
     namesJa: ['パク・ミンジュン', 'キム・ジェヒョン', 'イ・ジフン', 'チェ・スンウ', 'カン・ドユン'] },
-  { id: 'sydney', name: 'SYDNEY HARBOUR COMETS', code: 'SYD', color: 0xa6ddaf, trim: 0x244c3c, names: ['Liam Henderson', 'Oliver Mitchell', 'Ethan McKenzie', 'Jack Thompson', 'Noah Campbell'],
+  { id: 'sydney', name: 'SYDNEY HARBOUR COMETS', code: 'SYD', color: 0xa6ddaf, trim: 0x244c3c, city: 'SYDNEY', pattern: 'band', accent: 0x3f8f63, accent2: 0xd8f0c8,
+    bench: [['Lucas Bennett', 'ルーカス・ベネット'], ['Cooper Walsh', 'クーパー・ウォルシュ'], ['Harry Doyle', 'ハリー・ドイル']], names: ['Liam Henderson', 'Oliver Mitchell', 'Ethan McKenzie', 'Jack Thompson', 'Noah Campbell'],
     namesJa: ['リアム・ヘンダーソン', 'オリバー・ミッチェル', 'イーサン・マッケンジー', 'ジャック・トンプソン', 'ノア・キャンベル'] },
 ];
 // Name with its Japanese annotation (kanji/kana) alongside the Roman form.
-export function playerDisplayName(squad, slot) {
+export function playerNames(squad, player) {
+  const sub = player?.bench == null ? null : squad?.bench?.[(player.bench + player.slot) % squad.bench.length];
+  return sub ?? [squad?.names?.[player?.slot] ?? '', squad?.namesJa?.[player?.slot]];
+}
+export function playerDisplayName(squad, who) {
   if (!squad) return '';
-  const ja = squad.namesJa?.[slot];
-  const roman = squad.names?.[slot] ?? '';
+  const [roman, ja] = playerNames(squad, typeof who === 'object' ? who : {slot: who});
   return ja ? `${ja} / ${roman}` : roman;
 }
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -41,7 +50,7 @@ const FT_STEP = .05;
 // Ritual at the line, counted down to the release.
 const FT_BOUNCES = 1.9, FT_RAISE = .75;
 const FEINTS = ['cross', 'legs', 'behind', 'hesi', 'spin', 'cross'];
-const SCORER = {dunk: ['flex', 'fists', 'pound'], three: ['three', 'three', 'fists', 'airplane'], two: ['fists', 'pound', 'point']};
+const SCORER = {dunk: ['flex', 'fists', 'pound'], three: ['three', 'archer', 'three', 'ice', 'airplane'], two: ['fists', 'pound', 'point']};
 const TEAMMATE = ['clap', 'fists', 'cheer', 'point'], BEATEN = ['headDown', 'handsOnHips', 'handsOnHead', null];
 
 export class BasketballMatch {
@@ -64,6 +73,13 @@ export class BasketballMatch {
     this.passes = [0, 0];
     this.rebounds = [0, 0];
     this.steals = [0, 0];
+    this.blocks = [0, 0];
+    this.points = Array(10).fill(0);
+    this.timeouts = [3, 3];
+    this.lastTimeout = -99;
+    this.run = {team: 0, points: 0};
+    this.moment = this.bump = this.after = null;
+    this.bigShots = 0;
     this.turnovers = [0, 0];
     this.teamFouls = [0, 0];
     this.playerFouls = Array(10).fill(0);
@@ -107,7 +123,9 @@ export class BasketballMatch {
         p.heading = this.direction(p.team)>0 ? Math.PI/2 : -Math.PI/2;
         p.action = 'idle';
         p.fall = p.jump = p.glide = p.act = p.emote = p.knock = null;
-        p.landing = p.low = p.push = 0;
+        p.landing = p.low = p.push = p.lift = 0;
+        p.bump = p.roam = p.cheerIn = null;
+        p.sure = p.pumped = false;
       }
     }
     resetIntent(this);
@@ -198,14 +216,17 @@ export class BasketballMatch {
     this.flight=null;
     this.owner=null;
     this.nextTeam=team;
-    for(const p of this.players)p.feint=null;
+    for(const p of this.players){p.feint=null;p.roam=null;p.sure=false;}
     setShape(this,team,{walk:kind==='foul',reset});
+    beginSubstitution(this,state);
+    if(kind==='out'){near.roam=1.8;state.loose.wide=true;}
     return state;
   }
   // The ball drops *through* the net, bounces on the floor and is
   // collected by the receiving team before its next possession starts.
   startScoredInbound(team) {
-    this.scoredInbound=this.startRestart('score',team,{velocity:{x:this.direction(1-team)*.25,y:-.6,z:0}});
+    this.scoredInbound=this.startRestart('score',team,{velocity:{x:this.direction(1-team)*.25,y:-.6,z:0},seconds:this.moment?.big && this.moment.t<.1 ? 3.6 : 0});
+    if(wantsTimeout(this,team))beginTimeout(this,this.scoredInbound,team);
     this.ballReturn=null;
     this.ballControl={mode:'scoredInbound',phase:'fall'};
   }
@@ -217,6 +238,7 @@ export class BasketballMatch {
   updateRestart(state,dt) {
     const player=this.players[state.picker];
     state.time+=dt;
+    updateDeadBall(this,state);
     if(state.phase==='fall'||state.phase==='approach') {
       this.ball=bounceBall(state.loose,dt);
       // Come to the ball, not onto it.
@@ -236,22 +258,38 @@ export class BasketballMatch {
       this.ball=mixPoint(state.grab,holdPoint(player),blend(state.lifted/.42));
       if(state.phase==='pickup') {
         player.targetX=player.x;player.targetZ=player.z;
-        if(state.lifted>=.42)state.phase='held';
+        if(state.lifted>=.42){state.phase='held';state.heldAt=state.time;}
       }
     }
     if(this.ballControl)this.ballControl.phase=state.phase;
     steer(this,dt,state.kind==='foul' ? 1.7 : 3.3);
     if(state.phase!=='held')return;
-    const waiting=state.time<9 && (state.time<state.seconds || this.players.some(p=>p.fall));
+    const patience=Math.max(9,state.seconds+3);
+    const waiting=state.time<patience && (state.time<state.seconds-1.2 || this.players.some(p=>p.fall));
     if(waiting)return;
+    // After a basket or a ball out of play it is thrown in from behind the line.
+    let mate=null;
+    if(state.kind==='score'||state.kind==='out') {
+      state.line??=state.kind==='score' ? {x:-this.direction(state.team)*14.45,z:clamp(player.z+(player.z<0?-1:1)*1.1,-3.2,3.2)}
+        : {x:Math.abs(player.x)>13.6?player.x:clamp(player.x,-13,13),z:Math.abs(player.x)>13.6?player.z:(player.z<0?-1:1)*7.75};
+      state.lineAt??=state.time;
+      player.roam=1.8;
+      player.targetX=state.line.x;player.targetZ=state.line.z;
+      mate=showForInbound(this,state,state.line);
+      const ready=dist(player,state.line)<.4 && dist(player,mate)<8.5;
+      if(!ready && state.time-state.lineAt<4.5)return;
+    }
+    if(state.time<state.seconds && state.time<patience)return;
     const held={...this.ball}, clock=this.shotClock;
     this.scoredInbound=this.ballReturn=null;
     this.startPossession(state.team);
-    if(state.kind==='foul')this.shotClock=clock;
+    if(state.kind==='foul'||state.kind==='out')this.shotClock=clock;
     this.pause=0;
+    for(const p of this.players)p.roam=null;
     this.collectBall(player,held,.22);
     this.emit('inbound',{team:state.team,player:player.id,
       afterScore:state.kind==='score',afterFoul:state.kind==='foul'});
+    if(mate)this.pass(mate);
   }
   nearestDefender(player) {
     return this.closestOf(1 - player.team, player);
@@ -259,10 +297,12 @@ export class BasketballMatch {
   movePlayers(dt) {
     updateMovement(this, dt);
   }
-  pass() {
+  pass(target = null) {
     if (!this.owner || this.flight) return;
     const from = this.owner;
-    const recipient = chooseReceiver(this, from);
+    const finisher = target ? null : lobTarget(this, from);
+    if (finisher && this.random() < .22) { throwLob(this, from, finisher); return; }
+    const recipient = target ?? chooseReceiver(this, from);
     const range=dist(from,recipient);
     const duration=PASS_GATHER+passFlightDuration(range)+PASS_CATCH;
     from.heading=Math.atan2(recipient.x-from.x,recipient.z-from.z);
@@ -294,22 +334,25 @@ export class BasketballMatch {
     const points=behindArc || Math.abs(from.z)>COURT.cornerZ ? 3 : 2;
     const defenderDistance=dist(from,this.nearestDefender(from));
     const isDunk=points===2&&distance<2.4&&Math.abs(from.z)<1.65&&
-      (from.height>=1.95||defenderDistance>2)&&this.random()<.65;
+      (from.height>=1.95||defenderDistance>2)&&this.random()<(defenderDistance>2.2 ? .30 : .09);
     from.heading=Math.atan2(hoop.x-from.x,hoop.z-from.z);
     from.throwHeading=from.heading;
     const probability=isDunk?clamp(.93-(defenderDistance<1.5?.2:0),.52,.96):
-      clamp((points===3?.39:.66)-Math.max(0,distance-3)*.018
-        -(defenderDistance<1.6?.13:0),.15,.83);
+      clamp((points===3?.43:.60)-Math.max(0,distance-3)*.018
+        -(defenderDistance<1.6?.15:0),.15,.83);
     const defender = this.nearestDefender(from);
-    const shootingFoul = defenderDistance < 1.65 && this.random() < .23
+    const shootingFoul = defenderDistance < 1.65 && this.random() < .13
       && this.callFoul(defender.id, from.id, true, points);
     const sample=this.random();
     const style=isDunk ? 'dunk' : points===2&&distance<2.75 ? 'layup' : 'jumper';
     const hand=style==='layup' ? (this.ballControl?.hand ?? 1) : from.shootHand;
+    // The unluckiest misses against a tight defender never reach the rim.
+    const blocked=!isDunk&&!shootingFoul&&defenderDistance<1.55&&!defender.fall&&!defender.jump
+      &&sample>=probability&&sample-probability<.17;
     const inbound=this.direction(from.team);
     // A dunk needs the rim at wrist height; everyone else jumps to shoot over.
     const reach=2.29*from.height/1.99;
-    const jump=isDunk ? clamp(COURT.rimHeight+.20-reach,.55,1.15) : style==='layup' ? .60 : .46;
+    const jump=isDunk ? clamp(COURT.rimHeight+.30-reach,.6,1.22) : style==='layup' ? .60 : .46;
     const air=airTime(jump), load=isDunk||style==='layup' ? .24 : SHOT_LOAD;
     const gather=isDunk ? load+air*.5 : style==='layup' ? load+air*.42 : SHOT_GATHER;
     const arcHeight=isDunk ? 0 : style==='layup' ? .42 : clamp(.82+distance*.14,.9,2.9);
@@ -317,7 +360,7 @@ export class BasketballMatch {
     const shotFlight={kind:'shot',style,dunk:isDunk,hand,gather,team:from.team,from:from.id,points,made:sample<probability,arcHeight,shootingFoul,
       start:{...this.ball},local:worldToLocal(from,this.ball),
       end:shotTarget(from,hoop,sample,probability),t:0,duration,stage:'gather'};
-    if(isDunk)shotFlight.rim={x:hoop.x-inbound*.12,y:COURT.rimHeight+.24,z:clamp(from.z,-.1,.1)};
+    if(isDunk)shotFlight.rim={x:hoop.x-inbound*.12,y:COURT.rimHeight+.16,z:clamp(from.z,-.1,.1)};
     shotFlight.release=this.shotRelease(shotFlight);
     this.flight=shotFlight;
     from.action='shoot';from.actionTime=duration;
@@ -333,7 +376,8 @@ export class BasketballMatch {
     from.knock=shootingFoul&&(style!=='jumper'||from.id%2===0) ? (style==='jumper' ? 'barge' : 'trip') : null;
     const defenders=byDistance(this.players.filter(p=>p.team!==from.team)
       .filter(p=>dist(p,from)<3.4),from);
-    if(defenders.length)startJump(defenders[0],'contest',.38,undefined,Math.max(.12,gather-.32));
+    if(defenders.length)startJump(defenders[0],'contest',blocked ? .56 : .38,undefined,Math.max(.12,gather-.32));
+    if(blocked){shotFlight.blocker=defender.id;startAct(defender,'block',gather+.55,{arm:null});}
     this.owner=null;
     this.ballControl={mode:'shot',from:from.id};
     this.shots[from.team]++;
@@ -369,20 +413,23 @@ export class BasketballMatch {
         : bouncePoint(f.start,f.end,t,f.bounceAt,f.arc,f.hop);
     } else {
       const gather=f.kind==='pass'?PASS_GATHER:f.gather;
-      const catchTime=f.kind==='pass'?PASS_CATCH:0;
+      const catchTime=f.kind==='pass'&&f.style!=='lob'?PASS_CATCH:0;
+      if(f.leap)timeLobJump(this,f,elapsed);
       const air=f.duration-gather-catchTime;
       if(elapsed<gather) {
         f.stage='gather';
-        const via=f.dunk ? {x:f.hand*.30,y:2.35,z:-.10} : f.style==='layup' ? {x:f.hand*.34,y:.95,z:.34}
-          : f.kind==='shot' ? {x:.06,y:.95,z:.36} : {x:0,y:f.style==='overhead'?1.9:1.2,z:.12};
+        const via=f.oop ? {x:f.hand*.16,y:3.18,z:.05} : f.dunk ? {x:f.hand*.30,y:2.35,z:-.10} : f.style==='layup' ? {x:f.hand*.34,y:.95,z:.34}
+          : f.kind==='shot' ? {x:.06,y:.95,z:.36} : {x:0,y:f.style==='overhead'||f.style==='lob'?1.9:1.2,z:.12};
         this.ball=gatherPoint(this.players[f.from],f.local,via,f.release,elapsed/gather);
       } else if(elapsed<gather+air) {
         f.stage='air';
         const u=(elapsed-gather)/air;
-        if(f.kind==='pass')f.end=receivePoint(this.players[f.to],f.hand);
+        if(f.kind==='pass'&&!f.leap)f.end=receivePoint(this.players[f.to],f.hand);
         this.ball=f.style==='bounce' ? bouncePoint(f.release,f.end,u,.62,.10,.22)
           : arcPoint(f.release,f.end,u,f.kind==='shot'?f.arcHeight:1.225*air*air);
-      } else if(f.kind==='pass') {
+        if(f.blocker!=null&&(u*dist(f.release,f.end)>.55||elapsed-gather>.2)){this.blockShot(f);return;}
+      } else if(f.leap)this.ball={...f.end};
+      else if(f.kind==='pass') {
         f.stage='catch';
         f.end=receivePoint(this.players[f.to],f.hand);
         this.ball=mixPoint(f.end,dribblePoint(this.players[f.to],f.hand,0),
@@ -394,7 +441,8 @@ export class BasketballMatch {
     }
     if (f.t < 1) return;
     this.flight = null;
-    if (f.kind === 'pass') {
+    if (f.leap) finishLob(this, f, shotTarget);
+    else if (f.kind === 'pass') {
       const recipient = this.players[f.to];
       const closest = this.nearestDefender(recipient);
       if (dist(recipient, closest) < 1.3 && this.random() < .04) {
@@ -413,9 +461,16 @@ export class BasketballMatch {
         this.makes[f.team]++;
         if (f.points === 3) this.threes[f.team]++;
         this.ball = {...f.end};
-        this.emit('score',{team:f.team,player:f.from,points:f.points,dunk:!!f.dunk});
+        this.points[f.from] += f.points;
+        const lead = this.score[f.team]-this.score[1-f.team];
+        this.run = this.run.team===f.team ? {team:f.team,points:this.run.points+f.points} : {team:f.team,points:f.points};
+        const clutch = this.quarter>=4 && this.clock<60 && Math.abs(lead)<=4;
+        const big = !!f.dunk || f.shootingFoul || clutch || f.points===3 && this.bigShots++%3===0;
+        this.moment = {kind:f.oop?'oop':f.dunk?'dunk':f.points===3?'three':'two',player:f.from,team:f.team,t:0,big,clutch};
+        this.emit('score',{team:f.team,player:f.from,points:f.points,dunk:!!f.dunk,oop:!!f.oop,big,clutch,andOne:!!f.shootingFoul});
         this.owner=null;
         this.celebrate(f);
+        if(big)planBump(this,this.players[f.from]);
         if(f.shootingFoul)this.beginFreeThrows(f.from);
         else this.startScoredInbound(1-f.team);
       } else {
@@ -429,6 +484,25 @@ export class BasketballMatch {
     } else {
       this.awardRebound(f.team,f.details,f);
     }
+  }
+  // Swatted away: into the open floor, or out of play.
+  blockShot(f) {
+    const blocker=this.players[f.blocker], shooter=this.players[f.from], ball={...this.ball};
+    this.flight=null;
+    this.blocks[blocker.team]++;
+    this.moment={kind:'block',player:blocker.id,team:blocker.team,t:0,big:true};
+    this.emit('block',{team:blocker.team,player:blocker.id,victim:shooter.id});
+    blocker.cheerIn={in:.75,name:['fists','flex','pound'][blocker.id%3],seconds:1.6};
+    gesture(shooter,'handsOnHead',1.3);
+    this.ball=ball;
+    if(this.random()<.3) {
+      const away=Math.atan2(shooter.x-blocker.x,shooter.z-blocker.z), clock=this.shotClock;
+      const side=ball.z<0?-1:1;
+      this.possession=f.team;
+      this.prepareInbound(f.team,'out',{seconds:3,velocity:{x:Math.sin(away)*1.5,y:1,z:side*(3.4+Math.abs(7.5-Math.abs(ball.z))*.45)}});
+      this.shotClock=clock;
+      this.emit('out',{team:f.team});
+    } else this.startRebound(f.team,ball,f.from,{afterBlock:true});
   }
   // Ball and hands decide the mood: scorers celebrate on the way back.
   celebrate(f) {
@@ -461,7 +535,7 @@ export class BasketballMatch {
     const bearing=Math.atan2(winner.z-from.z+drift,Math.min(-.7,(winner.x-from.x)*inbound));
     const depth=clamp(dist(winner,from)-.2,1,3.2);
     const spot={x:clamp(from.x+Math.cos(bearing)*depth*inbound,-13.2,13.2),z:clamp(from.z+Math.sin(bearing)*depth,-6.4,6.4)};
-    const travel=dist(winner,spot), high=travel<2.7;
+    const travel=dist(winner,spot), high=travel<2.7&&!details?.afterBlock;
     const duration=high ? clamp(travel/2.7+.3,.85,1.3) : clamp(travel/2.9+.35,1.3,2.6);
     const fall=Math.min(duration*.68,1);
     const end={...spot,y:high ? 2.30*winner.height/1.99+.42 : .95};
@@ -500,6 +574,7 @@ export class BasketballMatch {
     });
     if (shooting) return true; // Shot outcome decides the attempts (and-one vs two/three).
     const offense = attacker.team;
+    this.moment = {kind:'foul',player:defenderId,victim:attackerId,team:defender.team,t:0};
     if (this.teamFouls[defender.team] >= 5) {
       this.beginFreeThrows(attackerId);
     } else {
@@ -609,8 +684,11 @@ export class BasketballMatch {
     shooter.actionTime = 0;
     if (ft.willMake) {
       this.score[ft.team]++;
+      this.points[ft.shooter]++;
       this.ftMakes[ft.team]++;
       gesture(shooter,'pound',1.2);
+      // The nearest two come over with a hand out.
+      byDistance(this.players.filter(p=>p.team===ft.team&&p!==shooter),shooter).slice(0,2).forEach((p,i)=>p.cheerIn={in:.3+i*.25,name:'highfive',seconds:1.3});
     }
     this.emit(ft.willMake ? 'freeThrowMade' : 'freeThrowMissed', {
       team: ft.team, player: ft.shooter, attempt: 1, total: 1, remaining: 0, made: ft.willMake ? 1 : 0,
@@ -642,14 +720,14 @@ export class BasketballMatch {
     this.collectBall(this.players[playerId],caught,.34);
     this.emit('steal', {team, player: playerId});
   }
-  violation() {
+  violation(kind = 'clock') {
     const loser = this.possession;
     this.turnovers[loser]++;
     const previous={...this.ball};
     this.startPossession(1-loser);
     this.ball=previous;
     this.prepareInbound(1-loser,'violation',{velocity:{x:0,y:0,z:0},seconds:1.2});
-    this.emit('violation',{team:loser});
+    this.emit('violation',{team:loser,kind});
   }
   endQuarter() {
     this.scoredInbound = null;
@@ -657,7 +735,8 @@ export class BasketballMatch {
     this.flight = null;
     this.owner = null;
     this.freeThrows = null;
-    if (this.quarter === 4) {
+    this.bump = null;
+    if (this.quarter >= 4 && this.score[0] !== this.score[1]) {
       this.ended = true;
       const winner=Math.sign(this.score[0]-this.score[1]);
       for(const p of this.players) {
@@ -667,10 +746,14 @@ export class BasketballMatch {
       this.emit('fulltime');
       return;
     }
-    this.emit('quarter', {completed: this.quarter});
+    // Level after four quarters: five minutes more, until somebody wins.
+    const overtime=this.quarter>=4;
+    this.emit('quarter', {completed: this.quarter, overtime});
     this.quarter++;
-    this.teamFouls = [0, 0];
-    this.clock=600;
+    if(!overtime)this.teamFouls = [0, 0];
+    this.clock=overtime ? 300 : 600;
+    this.timeouts=this.timeouts.map(n=>Math.max(n,1));
+    this.run={team:0,points:0};
     const team=this.quarter%2===0?1:0;
     this.shotClock=24;
     this.possession=team;
@@ -681,6 +764,8 @@ export class BasketballMatch {
     if (this.ended || !Number.isFinite(dt) || dt <= 0) return;
     dt = Math.min(dt, .15);
     this.elapsed += dt;
+    if (this.moment) this.moment.t += dt;
+    updateBump(this,dt);
     advanceJumps(this.players,dt);
     advanceActions(this.players,dt);
     for(const p of this.players) {
@@ -724,6 +809,7 @@ export class BasketballMatch {
     const defender = this.nearestDefender(this.owner);
     if(this.ballControl?.mode!=='dribble')return;
     const carrierNow = this.owner;
+    if (carrierNow.sure) { carrierNow.sure = false; this.shoot(); return; }
     const rangeNow = dist(carrierNow, this.basket(this.possession));
     // Arriving under the basket means finishing now — not after the next
     // decision tick, by which time the carrier used to probe back out or pass.
@@ -731,15 +817,21 @@ export class BasketballMatch {
     // Feint trigger: close defender, room to drive, enough clock to use it.
     carrierNow.feintCooldown = Math.max(0, (carrierNow.feintCooldown || 0) - dt);
     const gapNow = dist(carrierNow, defender);
-    if (!carrierNow.feint && carrierNow.feintCooldown <= 0 && !carrierNow.jump
+    if (!carrierNow.feint && carrierNow.plan !== 'break' && carrierNow.feintCooldown <= 0 && !carrierNow.jump
         && rangeNow > 2.8 && rangeNow < 9.5 && gapNow > 1.0 && gapNow < 3.4
         && this.shotClock > 6 && this.random() < dt * .5) {
       const style = FEINTS[Math.floor(this.random() * FEINTS.length)];
       carrierNow.feint = {t: 0, dur: style === 'spin' ? .92 : .78, style, side: this.random() < .5 ? -1 : 1, defender: defender.id, crossed: false};
       carrierNow.feintCooldown = 3.2 + this.random() * 3;
     }
-    if (dist(defender, this.owner) < 1.55 && this.random() < dt * .12) {
+    if (dist(defender, this.owner) < 1.55 && this.random() < dt * .045) {
       this.callFoul(defender.id, this.owner.id);
+      return;
+    }
+    // Running over a set defender is the attacker's foul.
+    if (gapNow < 1.35 && carrierNow.speed > 1.6 && defender.speed < .8 && !defender.jump && !defender.beaten
+        && dist(defender, this.basket(this.possession)) < rangeNow && this.random() < dt * .10) {
+      callCharge(this, carrierNow, defender);
       return;
     }
     // A swipe gets one chance, at full stretch, to knock the dribble away.
@@ -752,6 +844,7 @@ export class BasketballMatch {
     this.decision -= dt;
     // See a feint and its first strides through before picking up the ball.
     if (carrierNow.feint && this.shotClock > 2) this.decision = Math.max(this.decision, .35);
+    if (carrierNow.plan === 'break' && rangeNow > 2.35) this.decision = Math.max(this.decision, .1);
     if (this.decision > 0) return;
     const carrier = this.owner;
     const range = dist(carrier, this.basket(this.possession));
@@ -760,11 +853,19 @@ export class BasketballMatch {
     const openLook = range < 8.5 && gap > 1.75;
     const inclination = this.settings.style === 'perimeter' ? .59 : .47;
     const mature = this.possessionAge > 4.0;
+    // A clean look from behind the arc is taken more often than not.
+    const spotUp = range > COURT.threeRadius && range < 8.6 && gap > 1.7 && this.possessionAge > 2.6;
     const keepDriving=carrier.plan==='drive'&&range>=2.35&&range<3.5&&gap>1.45&&!urgency;
     const shouldShoot = urgency || range < 2.35
+      || (spotUp && this.random() < (this.settings.style === 'perimeter' ? .75 : .58))
       || (mature && range < 9 && this.random() <
         (openLook ? inclination + .25 : inclination * .6));
-    if (shouldShoot && !urgency && range > 2.75 && gap < 2.3 && !carrier.pumped && this.random() < .35) {
+    if (shouldShoot && !urgency && range > 5 && range < 8.4 && gap < 2.1 && !carrier.pumped && this.random() < .3) {
+      stepBack(this, carrier, this.nearestDefender(carrier));
+    } else if (carrier.pumped && this.random() < .05) {
+      carrier.pumped = false;
+      this.violation('travel');
+    } else if (shouldShoot && !urgency && range > 2.75 && gap < 2.3 && !carrier.pumped && this.random() < .35) {
       // Pump fake: the closest defender leaves the floor, then it is decided anew.
       carrier.pumped = true;
       const hoop = this.basket(carrier.team);
@@ -796,11 +897,20 @@ export class BasketballMatch {
       this.pass();
     }
   }
+  // Once the game is over only the celebrations go on.
+  updateAftermath(dt) {
+    if (!this.ended) return;
+    advanceJumps(this.players, dt);
+    advanceActions(this.players, dt);
+    updateAftermath(this, dt);
+    steer(this, dt, 3.3);
+  }
   snapshot() {
     return {quarter: this.quarter, clock: this.clock, shotClock: this.shotClock, score: [...this.score],
       possession: this.possession, owner: this.owner?.id ?? null, flight: this.flight?.kind ?? null,
       ended: this.ended, shots: [...this.shots], makes: [...this.makes], threes: [...this.threes],
       passes: [...this.passes], rebounds: [...this.rebounds], steals: [...this.steals], turnovers: [...this.turnovers],
+      blocks: [...this.blocks], timeouts: [...this.timeouts],
       teamFouls: [...this.teamFouls], playerFouls: [...this.playerFouls],
       ftAttempts: [...this.ftAttempts], ftMakes: [...this.ftMakes],
       freeThrows:this.freeThrows?{...this.freeThrows}:null,
