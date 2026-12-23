@@ -62,7 +62,7 @@ test('the plain hands fold away while the fingers are shown', () => {
     updateHands(model, p, null, camera, 1 / 30);
     for (const arm of model.arms) {
       assert.equal(arm.hand.mesh.visible, !size);
-      for (const part of arm.hand.plain) assert.equal(part.scale.x > 0, !!size);
+      assert.equal(arm.hand.plain.filter(part => part.scale.x > 0).length, size);
     }
   }
 });

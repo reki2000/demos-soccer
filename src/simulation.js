@@ -158,7 +158,7 @@ export class Match {
 
   dropPlay() {
     this.owner = this.flight = this.loose = this.duel = this.control = null;
-    this.setPiece = this.dribble = this.feint = this.strike = null;
+    this.setPiece = this.dribble = this.feint = this.strike = this.passing = null;
   }
 
   // The whistle: play is dead, but bodies keep their momentum, land their
@@ -269,7 +269,7 @@ export class Match {
     this.lastTouch = p.team;
     this.lastTouchPlayer = p.id;
     this.loose = null;
-    this.dribble = this.feint = this.strike = null;
+    this.dribble = this.feint = this.strike = this.passing = null;
     p.touchIn = null;
     p.holding = false;
     p.spin = 0;
@@ -312,6 +312,11 @@ export class Match {
 
   update(dt) {
     if (this.ended || !Number.isFinite(dt) || dt <= 0) return;
+    this.advance(dt);
+    this.updateGaze();
+  }
+
+  advance(dt) {
     this.updateBodies(dt);
     this.updateDismissed(dt);
     if (this.celebration) { this.updateCelebration(dt); return; }
@@ -348,6 +353,35 @@ export class Match {
     else if (this.flight) this.updateFlight(dt);
     else if (this.loose) this.updateLoose(dt);
     if (!this.pause) this.checkBoundary();
+  }
+
+  // Where the man on the ball looks when it is not at the ball: at the team-mate
+  // he is about to find, then down for the strike. In between he glances about.
+  updateGaze() {
+    for (const p of this.players) p.look = 0;
+    if (this.pause > 0 || this.celebration || this.duel || this.control) return;
+    const p = this.owner, piece = this.setPiece, strike = this.strike;
+    if (!p || isDown(p)) return;
+    let at = null;
+    if (piece) {
+      // Up from the ball until the run-up starts; a throw follows the hands.
+      if (piece.phase === 'throw' || piece.phase === 'set' || piece.phase === 'retreat') {
+        at = piece.plan === 'pass' ? this.players[piece.target] : { x: p.x + piece.direction.x * 20, z: p.z + piece.direction.z * 20 };
+      }
+    } else if (strike) {
+      if (strike.time > .10) at = strike.shot ? { x: 52.5 * this.direction(p.team), z: 0 } : strike.plan ?? strike.target;
+    } else if (this.passing?.player === p.id) at = this.passing.target;
+    else if (p.action === 'bowl') at = p.throwTo;
+    else if (!this.feint && (p.holding || p.speed > .5)) {
+      const beat = p.animTime * .45 + p.id * .37;
+      if (beat % 1 < (p.holding ? .75 : .3)) {
+        // One team-mate a glance, from those ahead of the ball.
+        const dir = this.direction(p.team);
+        const mates = this.onPitch.filter(q => q.team === p.team && q !== p && q.slot !== 0 && (q.x - p.x) * dir > -6 && distance(q, p) < 40);
+        at = mates[Math.floor(beat) % mates.length];
+      }
+    }
+    if (at) { p.look = 1; p.lookX = at.x; p.lookZ = at.z; }
   }
 
   updateBodies(dt) {
@@ -745,7 +779,8 @@ export class Match {
       const reach = -.15 + t * .45;
       this.ball.x = p.x + Math.sin(p.angle)*reach;
       this.ball.z = p.z + Math.cos(p.angle)*reach;
-      this.ball.y = 1.98 + Math.sin(t * Math.PI) * .16;
+      // Over the head, within reach of his arms.
+      this.ball.y = (1.95 + Math.sin(t * Math.PI) * .10) * (p.profile?.height ?? 185) / 195.5;
     }
     if (piece.type === 'throwIn' && piece.elapsed < piece.duration) return;
     const targets = byDistance(this.onPitch.filter(q => q.team === p.team && q !== p && q.slot !== 0), p);
@@ -1148,7 +1183,7 @@ export class Match {
       defender.tackleSide = this.random() < .5 ? -1 : 1;
       this.duel.duration = .6;
     }
-    this.feint = this.strike = null;
+    this.feint = this.strike = this.passing = null;
     attacker.spin = 0;
     attacker.touchIn = null;
     attacker.action = 'shield';
@@ -1247,6 +1282,15 @@ export class Match {
       this.startDuel(defender);
       return;
     }
+    if (this.passing) {
+      if (this.passing.player !== p.id) this.passing = null;
+      else {
+        if ((this.passing.time -= dt) > 0) return;
+        const { target } = this.passing;
+        this.passing = null;
+        if (this.onPitch.includes(target)) { this.prepareKick(target); return; }
+      }
+    }
     if (p.slot !== 0 && p.speed > 1.6 && p.feintCooldown <= 0 && !p.burst && this.cooldown < .5) {
       const opponent = byDistance(this.onPitch.filter(q => q.team !== p.team && q.slot !== 0 && !isDown(q)), p)[0];
       const gap = distance(opponent, p);
@@ -1283,7 +1327,8 @@ export class Match {
         return { q, score: space * .7 + (q.x - p.x) * dir * .6 + this.random() * 9 };
       })
       .sort((a, b) => b.score - a.score);
-    if (candidates.length) this.prepareKick(candidates[0].q);
+    // A look at him first, a short one with an opponent close.
+    if (candidates.length) this.passing = { player: p.id, target: candidates[0].q, time: pressed ? .16 : .34 };
   }
 
   // Swing the leg back and strike on the next touch of the ball.
@@ -1439,7 +1484,7 @@ export class Match {
     this.owner = p;
     this.lastTouch = p.team;
     this.lastTouchPlayer = p.id;
-    this.loose = this.dribble = this.feint = this.strike = null;
+    this.loose = this.dribble = this.feint = this.strike = this.passing = null;
     p.touchIn = null;
     const pressure = this.onPitch.some(q => q.team !== p.team && distance(p, q) < 3.5);
     const errorRate = (action === 'chest' ? .15 : action === 'cushion' || action === 'thigh' ? .12 : .055) + (pressure ? .13 : 0);

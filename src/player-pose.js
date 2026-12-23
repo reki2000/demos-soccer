@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, smoothstep, lerp } from './math.js';
+import { angleDelta, clamp, damp, smoothstep, lerp } from './math.js';
 import { aimLimb, THIGH, SHIN } from './limb-ik.js';
 import { keeperShape } from './keeper.js';
 import { gaitPose, bodyLean, strideTempo, solveLeg } from './gait.js';
@@ -162,8 +162,22 @@ export function posePlayer(model, p, ball, flight, dt) {
     const bearing = Math.atan2(dx, dz) - p.angle - spin;
     // A carrier in the open looks up between touches.
     const lookUp = p.touchIn > .2 ? .55 : 1;
-    head.rotation.y += .65 * Math.sin(bearing) * Math.min(1, distance);
-    head.rotation.x -= .38 * lookUp * Math.atan2(ball.y - 1.65, Math.max(1.4, distance));
+    let yaw = .65 * Math.sin(bearing) * Math.min(1, distance);
+    let nod = -.38 * lookUp * Math.atan2(ball.y - 1.65, Math.max(1.4, distance));
+    // Eyes on a team-mate: the head turns all the way, the chest helps.
+    if (p.look) {
+      yaw = clamp(angleDelta(Math.atan2(p.lookX - p.x, p.lookZ - p.z), p.angle + spin), -1.5, 1.5);
+      nod = -.04;
+    }
+    const share = dt === undefined ? 1 : damp(dt, 13);
+    const gaze = model.gaze ??= { yaw, nod, look: p.look || 0 };
+    gaze.yaw += (yaw - gaze.yaw) * share;
+    gaze.nod += (nod - gaze.nod) * share;
+    gaze.look += ((p.look || 0) - gaze.look) * share;
+    const chest = clamp(gaze.yaw * .28, -.35, .35) * gaze.look;
+    torso.rotation.y += chest;
+    head.rotation.y = clamp(head.rotation.y + gaze.yaw - chest, -1.25, 1.25);
+    head.rotation.x += gaze.nod;
   }
 
   for (let i = 0; i < 2; i++) {
@@ -308,6 +322,15 @@ export function posePlayer(model, p, ball, flight, dt) {
     const near = 1 - smoothstep((Math.hypot(ball.x - p.x, ball.z - p.z) - .75) / .3);
     footToBall(model, p, ball, p.touchSide || 1, near * (1 - smoothstep(p.touchIn / lead)));
     footToBall(model, p, ball, p.touchedSide || 1, near * (1 - smoothstep((p.touchAge ?? 1) / .13)));
+  }
+  if (action === 'throw' && ball && !clip) {
+    // A palm on either side of the ball until it leaves.
+    const held = 1 - smoothstep((Math.hypot(ball.x - p.x, ball.z - p.z) - .42) / .2);
+    const c = Math.cos(p.angle), s = Math.sin(p.angle);
+    for (const arm of arms) {
+      elbowPole.set(arm.side, .2, .5);
+      aimLimb(arm.shoulder, arm.elbow, .285, target.set(ball.x + c * arm.side * .12 - s * .05, ball.y - .03, ball.z - s * arm.side * .12 - c * .05), elbowPole, held);
+    }
   }
   if (action === 'bowl' && p.holding && ball) {
     const arm = arms[kickSide === 1 ? 1 : 0];

@@ -19,7 +19,8 @@ test('full matches finish with finite positions, passes, shots, and one halftime
     const events = [];
     const m = new Match(title => events.push(title), seededRandom(seed + 1));
     m.settings[0].tactic = tactic;
-    for (let i = 0; i < 42000 && !m.ended; i++) {
+    // Celebrations stop the clock: a match full of goals takes over 700 seconds.
+    for (let i = 0; i < 54000 && !m.ended; i++) {
       m.update(1 / 60);
       assert.ok(Number.isFinite(m.ball.x) && Number.isFinite(m.ball.z));
     }

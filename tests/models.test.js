@@ -96,7 +96,7 @@ test('fingers replace the plain hand only when the player fills the frame', () =
     camera.position.set(0, 1.5, distance);
     camera.updateMatrixWorld();
     updateHands(model, p, null, camera, .1);
-    return model.arms.map(arm => [arm.hand.mesh.visible, arm.palm.visible]);
+    return model.arms.map(arm => [arm.hand.mesh.visible, arm.hand.plain.some(o => o.scale.x > 0)]);
   };
   assert.deepEqual(look(45), [[false, true], [false, true]]);
   assert.deepEqual(look(4), [[true, false], [true, false]]);

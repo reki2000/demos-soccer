@@ -1,7 +1,7 @@
 import { angleDelta, mixPoint } from './math.js';
 const PLAYER_FIELDS = ['id','team','slot','x','z','vx','vz','speed','angle','phase','running','jump','contest','action','actionTime','actionDuration','fallAmount','fallRecover','strideDirection','turnRate','accel','keeperReach','keeperDive','keeperLow','saveSide','saveX','saveY','saveZ','receiveSide','kickRelease',
   'animTime','jumpPhase','spin','ready','closeControl','sidestep','touchIn','touchAge','touchSide','touchedSide','kickPower','emote','emoteTime','feintStyle','feintSide',
-  'fallTime','fallStyle','fallSide','slideTime','tackleSide','holding','keeperStretch','diveStage','diveSide','diveHip','diveRoll','sentOff','gone'];
+  'fallTime','fallStyle','fallSide','slideTime','tackleSide','holding','keeperStretch','diveStage','diveSide','diveHip','diveRoll','sentOff','gone','look','lookX','lookZ'];
 const BLENDED = ['x','z','vx','vz','speed','phase','running','jump','contest','turnRate','accel','animTime','spin','ready','closeControl','sidestep',
   'fallAmount','fallRecover','fallTime','slideTime','keeperReach','keeperDive','keeperLow','keeperStretch','diveHip','diveRoll'];
 // Clocks that restart with a new action must not be blended across the reset.

@@ -72,7 +72,7 @@ function fuseHead(lod) {
 // Fuses a freshly built model from createPlayer or createAthlete in place.
 export function fuseModel(model) {
   const root = model.g, buckets = new Map(), swapped = new Map();
-  // The plain hands leave when the fingers appear: they stay as joints.
+  // The plain hands come and go with their scale: they stay as joints.
   const loose = new Set(model.arms.flatMap(arm => arm.hand.plain));
   const collect = node => {
     if (node.isLOD) return fuseHead(node);
@@ -95,7 +95,6 @@ export function fuseModel(model) {
         joint.position.copy(o.position);
         joint.quaternion.copy(o.quaternion);
         joint.scale.copy(o.scale);
-        joint.userData.size = o.scale.clone();
         o.parent.add(joint);
         swapped.set(o, joint);
       } else { o.updateMatrix(); matrix = o.matrix; }
@@ -115,8 +114,10 @@ export function fuseModel(model) {
     root.add(skin);
   }
   for (const arm of model.arms) {
-    arm.hand.plain = arm.hand.plain.map(o => swapped.get(o) ?? o);
-    if (swapped.has(arm.palm)) arm.palm = swapped.get(arm.palm);
+    const { hand } = arm;
+    hand.open = swapped.get(hand.open) ?? hand.open;
+    hand.closed = swapped.get(hand.closed) ?? hand.closed;
+    hand.plain = [hand.open, hand.closed];
   }
   return model;
 }

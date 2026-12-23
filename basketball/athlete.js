@@ -105,16 +105,10 @@ export function createAthlete(player, team) {
     const wrist = new THREE.Group();
     wrist.position.y=-.255;
     elbow.add(wrist);
-    const palm=mesh(wrist,new THREE.BoxGeometry(.108,.125,.040),skin,0,-.062,0);
-    palm.rotation.x=-.18; // Visible open palm, rather than a spherical fist.
-    const plain=[palm];
-    for(let finger=-1;finger<=1;finger++) {
-      plain.push(mesh(wrist,new THREE.CylinderGeometry(.013,.010,.075,5),skin,finger*.031,-.153,.014));
-    }
     const palmPoint=new THREE.Object3D();
     palmPoint.position.set(0,-.17,.02);
     wrist.add(palmPoint);
-    arms.push({shoulder:arm, elbow, wrist, palmPoint, side, hand:addHand(wrist,side,skin,plain,{size:1.12})});
+    arms.push({shoulder:arm, elbow, wrist, palmPoint, side, hand:addHand(wrist,side,skin,{size:1.12})});
   }
   if (typeof document !== 'undefined' && !cloth && !player.warmup) {addNumber(torso, player.number); addChest(torso, player.number, team);}
   const heightScale = player.height / 1.99;

@@ -4,7 +4,7 @@ import { angleDelta, mixPoint } from '../src/math.js';
 
 const LEAD = 3.4, FRAME = 1 / 30, SPACING = 45, TOP = 6;
 const RANK = { oop: 5, dunk: 3, block: 3.4, three: 2, two: 1 };
-const COPIED = ['id', 'team', 'slot', 'number', 'bench', 'look', 'height', 'shootHand', 'action', 'plan', 'intent', 'emote', 'emoteFor', 'variation'];
+const COPIED = ['id', 'team', 'slot', 'number', 'bench', 'look', 'height', 'shootHand', 'action', 'plan', 'intent', 'emote', 'emoteFor', 'variation', 'eyeOn'];
 const BLENDED = ['x', 'z', 'vx', 'vz', 'speed', 'phase', 'stride', 'spin', 'low', 'push', 'landing', 'beaten', 'accel', 'turnRate', 'sidestep', 'animTime', 'emoteTime', 'actionTime', 'lift'];
 const NESTED = ['jump', 'act', 'fall', 'feint'];
 const plain = value => value ? structuredClone(value) : null;
