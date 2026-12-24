@@ -119,7 +119,7 @@ test('ball and player shadows soften and spread as height increases',()=>{
   assert.match(scene,/this\.shadows\[p\.id\]/);
   const athlete=readFileSync(new URL('../basketball/athlete.js',import.meta.url),'utf8');
   assert.match(athlete,/number\.rotation\.y=Math\.PI/);
-  assert.match(athlete,/\.scale\.set\(1\.12,1,\.84\)/);
+  assert.match(athlete,/shape\(torso, jersey/);
 });
 
 test('basketball commentary varies on repeated events with real-world-style fictional rosters',()=>{

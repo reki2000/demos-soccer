@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createPlayer } from '../src/player.js';
 import { countries } from '../src/simulation.js';
 import { getPlayerProfile } from '../src/roster.js';
-import { HAIRSTYLES, faceFor } from '../src/face.js';
+import { HAIRSTYLES, BUILD, faceFor } from '../src/face.js';
 
 test('every hairstyle covers the back of the head down to the nape', () => {
   for (const [i, hairstyle] of HAIRSTYLES.entries()) for (const country of ['japan', 'france', 'brazil']) {
@@ -67,6 +67,29 @@ test('hairlines and fringes differ between styles and leave no hole above the fo
   assert.ok(lines.size > HAIRSTYLES.length, `${lines.size} hairlines`);
 });
 
+test('no scalp shows through the hair from behind, the sides or above', () => {
+  for (const hairstyle of HAIRSTYLES) for (const slot of [2, 5, 8]) {
+    const { skin, hair } = partsOf({ ...getPlayerProfile(['japan', 'france', 'brazil'][slot % 3], slot), hairstyle });
+    const covered = (from, to) => {
+      const ray = new THREE.Raycaster(from, to), bare = ray.intersectObject(skin)[0]?.distance ?? Infinity;
+      assert.ok(ray.intersectObject(hair)[0]?.distance < bare, `${hairstyle} ${slot}: scalp from ${from.toArray().map(v => v.toFixed(2))}`);
+    };
+    for (let a = 1.5; a < 4.8; a += .15) for (let y = .57; y < .80; y += .03) {
+      const out = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+      covered(new THREE.Vector3(0, y, -.03).addScaledVector(out, 2), out.clone().negate());
+    }
+    for (let x = -.09; x <= .09; x += .03) for (let z = -.18; z <= .03; z += .03) covered(new THREE.Vector3(x, 2, z), new THREE.Vector3(0, -1, 0));
+  }
+});
+
+test('the nose runs from the brow without a deep notch between the eyes', () => {
+  for (const type of ['eastAsian', 'european', 'african', 'latin', 'middleEast', 'southAsian']) for (const seed of [1, 5, 9]) {
+    const { skin } = partsOf({ ...getPlayerProfile('japan', seed), hairstyle: 'buzz', face: faceFor([type], seed) });
+    const brow = reach(skin, 0, .524), root = reach(skin, 0, .468), bridge = reach(skin, 0, .404);
+    assert.ok(brow - root < .022 && bridge > root, `${type}: ${brow} ${root} ${bridge}`);
+  }
+});
+
 test('forehead, brow and nose bridge differ between face types', () => {
   const profile = type => {
     const face = { ...faceFor([type], 5) }, { skin } = partsOf({ ...getPlayerProfile('japan', 3), hairstyle: 'buzz', face });
@@ -100,6 +123,27 @@ test('eyes and hair vary in colour, and in how much white shows', () => {
   assert.ok(irises.size >= 9 && hairs.size >= 8 && ratios.size >= 10, `${irises.size} ${hairs.size} ${ratios.size}`);
 });
 
+test('brows come in many shapes, and lie on the face clear of the eyes', () => {
+  const shapes = new Set();
+  for (const country of ['japan', 'brazil', 'england', 'france']) for (let slot = 0; slot < 11; slot++) {
+    const profile = getPlayerProfile(country, slot);
+    let lod;
+    createPlayer({ id: slot, team: 0, slot, profile }, countries[0]).head.traverse(o => { if (o.isLOD) lod = o; });
+    const [skin, white] = lod.levels[0].object.children, brow = lod.levels[0].object.children[5];
+    const face = new THREE.Mesh(skin.geometry), b = brow.geometry.attributes.position, w = new THREE.Box3().setFromBufferAttribute(white.geometry.attributes.position);
+    // The upper outline at the nose, the middle and the temple, against its span.
+    const box = new THREE.Box3().setFromBufferAttribute(b), tops = [[], [], []];
+    for (let i = 0; i < b.count; i++) {
+      const x = b.getX(i), y = b.getY(i);
+      assert.ok(b.getZ(i) > reach(face, x, y), `${country} ${slot}: brow under the skin`);
+      if (x > 0) tops[Math.min(2, Math.floor(x / box.max.x * 3))].push(y);
+    }
+    assert.ok(box.max.y > w.max.y, 'above the eye');
+    shapes.add(tops.map(t => t.length ? Math.round((Math.max(...t) - box.min.y) * 250) : 0).join());
+  }
+  assert.ok(shapes.size >= 15, `${shapes.size} shapes`);
+});
+
 test('no hairstyle or face makes a head much taller than it is wide', () => {
   const size = profile => {
     const { skin, hair } = partsOf(profile), box = new THREE.Box3().setFromObject(hair), face = new THREE.Box3().setFromObject(skin);
@@ -109,6 +153,6 @@ test('no hairstyle or face makes a head much taller than it is wide', () => {
     const profile = getPlayerProfile(country, slot), plain = size({ ...profile, hairstyle: 'short' }), afro = size({ ...profile, hairstyle: 'afro' });
     assert.ok(afro.crown < plain.crown + .05, `${country} ${slot}: afro ${afro.crown} over ${plain.crown}`);
     assert.ok(afro.wide > plain.wide, 'the afro has its volume at the sides');
-    for (const s of [plain, afro]) assert.ok(s.tall / s.wide < 1.75, `${country} ${slot}: ${s.tall / s.wide}`);
+    for (const s of [plain, afro]) { const ratio = s.tall * BUILD[1] / (s.wide * BUILD[0]); assert.ok(ratio < 1.5, `${country} ${slot}: ${ratio}`); }
   }
 });
