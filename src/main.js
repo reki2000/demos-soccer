@@ -4,6 +4,7 @@ import {Commentary} from './commentary.js';
 import {assignProfiles,playerPosition} from './roster.js';
 import {Match,countries} from './simulation.js';
 import {StadiumScene} from './scene.js';
+import {mountGpuPicker} from './gpu.js';
 import {ArenaAudio} from '../basketball/audio.js';
 const $=id=>document.getElementById(id);
 const teams=[countries[0],countries[1]];let activeTeam=0,playing=true,speed=1,toastTimer;
@@ -50,7 +51,7 @@ const commentary=new Commentary(caption=>{
 },Math.random,()=>!!arenaAudio.speech);
 new ResizeObserver(entries=>{const height=entries[0].contentRect.height;$('viewport').style.setProperty('--caption-offset',Math.ceil(height+40)+'px')}).observe($('commentary'));
 const match=new Match((title,subtitle)=>{toast(title,subtitle);commentary.event(title,match,teams);highlights.event(title,match)});assignProfiles(match,teams);let displayMatch=match;let scene;
-try{scene=new StadiumScene($('viewport'),match,teams);$('loading').remove()}catch(error){$('loading').textContent='3D表示を開始できませんでした。WebGL対応ブラウザで開いてください。';console.error(error)}
+try{scene=new StadiumScene($('viewport'),match,teams);mountGpuPicker(scene);$('loading').remove()}catch(error){$('loading').textContent='3D表示を開始できませんでした。WebGL対応ブラウザで開いてください。';console.error(error)}
 bindTeamSelects(countries,teams,c=>`${c.name} / ${c.code}`,()=>{refreshTeams();restart()});
 function refreshTeams(){assignProfiles(match,teams);for(let i=0;i<2;i++){const side=i===0?'home':'away',c=teams[i];$(side+'-flag').textContent=c.flag;$(side+'-select-flag').textContent=c.flag;$(side+'-code').textContent=c.code;$('stat-'+side).textContent=c.english;document.querySelector('.'+side+'-color').style.background='#'+c.shirt.toString(16).padStart(6,'0')}scene?.makePlayers()}
 function setPlaying(value){playing=value;arenaAudio.setPlaying(value);setPlayButton(value);$('live-label').textContent=highlights.active?(value?'HIGHLIGHTS':'REPLAY PAUSED'):match.ended?'FULL TIME':value?'LIVE MATCH':'PAUSED'}

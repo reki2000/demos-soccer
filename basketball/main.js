@@ -1,6 +1,7 @@
 import {setupViewControls,bindToggle,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,formatClock} from '../src/view-controls.js';
 import { BasketballMatch, SQUADS, COURT, playerDisplayName } from './simulation.js';
 import { ArenaScene } from './scene.js';
+import { mountGpuPicker } from '../src/gpu.js';
 import { ArenaAudio } from './audio.js';
 import {Highlights} from './highlights.js';
 import {createBasketballCommentary} from './commentary.js';
@@ -238,6 +239,7 @@ function drawMap() {
 }
 try {
   scene = new ArenaScene($('viewport'), match, squads);
+  mountGpuPicker(scene);
   $('loading').remove();
 } catch (error) {
   $('loading').textContent = '3D表示を開始できませんでした。WebGL対応ブラウザで開いてください。';
