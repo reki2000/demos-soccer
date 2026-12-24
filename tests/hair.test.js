@@ -123,6 +123,27 @@ test('eyes and hair vary in colour, and in how much white shows', () => {
   assert.ok(irises.size >= 9 && hairs.size >= 8 && ratios.size >= 10, `${irises.size} ${hairs.size} ${ratios.size}`);
 });
 
+test('brows come in many shapes, and lie on the face clear of the eyes', () => {
+  const shapes = new Set();
+  for (const country of ['japan', 'brazil', 'england', 'france']) for (let slot = 0; slot < 11; slot++) {
+    const profile = getPlayerProfile(country, slot);
+    let lod;
+    createPlayer({ id: slot, team: 0, slot, profile }, countries[0]).head.traverse(o => { if (o.isLOD) lod = o; });
+    const [skin, white] = lod.levels[0].object.children, brow = lod.levels[0].object.children[5];
+    const face = new THREE.Mesh(skin.geometry), b = brow.geometry.attributes.position, w = new THREE.Box3().setFromBufferAttribute(white.geometry.attributes.position);
+    // The upper outline at the nose, the middle and the temple, against its span.
+    const box = new THREE.Box3().setFromBufferAttribute(b), tops = [[], [], []];
+    for (let i = 0; i < b.count; i++) {
+      const x = b.getX(i), y = b.getY(i);
+      assert.ok(b.getZ(i) > reach(face, x, y), `${country} ${slot}: brow under the skin`);
+      if (x > 0) tops[Math.min(2, Math.floor(x / box.max.x * 3))].push(y);
+    }
+    assert.ok(box.max.y > w.max.y, 'above the eye');
+    shapes.add(tops.map(t => t.length ? Math.round((Math.max(...t) - box.min.y) * 250) : 0).join());
+  }
+  assert.ok(shapes.size >= 15, `${shapes.size} shapes`);
+});
+
 test('no hairstyle or face makes a head much taller than it is wide', () => {
   const size = profile => {
     const { skin, hair } = partsOf(profile), box = new THREE.Box3().setFromObject(hair), face = new THREE.Box3().setFromObject(skin);

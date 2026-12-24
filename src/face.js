@@ -211,47 +211,80 @@ function patch(columns, rows, at) {
   return g;
 }
 
-// Eyes, lids, brows and mouth, as geometry per colour. The white is an almond
-// lying in the socket; iris and pupil end at the lids.
-function faceFeatures(p, depth, seed, detail = 1) {
-  const cx = .104 + p.eyeGap * .35, cy = .466, half = .049 * p.eyeW * (.94 + hash(seed + 777) % 1000 / 1000 * .12);
-  const irisR = Math.min(p.irisR, half * .69, half - .012); // white shows on both sides
-  const tall = .024 * p.eyeH, n = k => Math.max(3, Math.round(k * detail));
-  const parts = { white: [], iris: [], pupil: [], line: [], brow: [], lips: [] };
+// Eyes, brows and mouth in the manner of the first polygon fighting games: a
+// few straight-edged fields per feature. An eye is a narrow white field with a
+// flat top, framed in dark skin, its iris a block cut off by the lid; the brow
+// is a wedge close above it; the mouth is one bent line.
+const EYES = { // slant of the outer corner, how flat the top is, and how open the eye is
+  almond: [.16, .55, 1], narrow: [.24, .45, .86], hooded: [.08, .40, .92], deep: [.04, .60, .92], round: [.02, .72, 1.12], wide: [.10, .66, 1.06],
+};
+// Brows as outlines from the nose out: [u, lower edge, upper edge], the edges
+// measured in thicknesses. Every brow shape of a face is one of several cuts.
+const BROWS = {
+  wedge: [[-1.12, -.4, 1.2], [.20, .2, 1.9], [1.22, .2, .3]],                                // blunt, drawn out to a point
+  slab: [[-1.05, -.1, 1.3], [.95, .1, 1.4], [1.05, .3, 1.0]],                                // an even bar
+  stub: [[-1.00, -.2, 1.5], [.10, .2, 1.9], [.72, .3, 1.2]],                                 // short and thick
+  tick: [[-1.12, -.8, .6], [.52, 1.2, 2.5], [1.22, -.1, .1]],                                // straight up, then sharply down
+  arch: [[-1.05, -.3, .6], [-.35, .8, 1.8], [.45, 1.2, 2.1], [1.22, -.3, -.1]],              // a high bow
+  leaf: [[-1.10, .2, .5], [-.35, -.1, 1.2], [.35, .1, 1.4], [1.18, -.1, .1]],                // thin at both ends
+  low: [[-1.15, -.5, 1.4], [-.30, -.3, 2.1], [.60, -.3, 1.7], [1.20, -.7, .2]],              // heavy, over the eye
+  sad: [[-1.02, .7, 2.0], [.10, .3, 1.4], [1.20, -.9, -.6]],                                 // falling to the temple
+  hook: [[-1.18, -1.0, .3], [-.70, -.1, 1.7], [.40, .5, 1.6], [1.22, .3, .4]],               // drawn down at the nose
+};
+const BROW_CUTS = { straight: ['slab', 'wedge', 'stub', 'leaf'], thin: ['leaf', 'arch', 'sad', 'tick'], arched: ['arch', 'tick', 'hook', 'wedge'], thick: ['low', 'wedge', 'stub', 'hook'], angled: ['tick', 'hook', 'wedge', 'low'] };
+
+// Straight lines through points [x, y].
+const bent = points => x => {
+  let i = 1;
+  while (i < points.length - 1 && x > points[i][0]) i++;
+  const [[x0, y0], [x1, y1]] = [points[i - 1], points[i]];
+  return y0 + (y1 - y0) * Math.max(0, Math.min(1, (x - x0) / (x1 - x0)));
+};
+
+function faceFeatures(p, depth, seed, face, detail = 1) {
+  const cx = .102 + p.eyeGap * .35, cy = .468, half = .057 * p.eyeW * (.95 + hash(seed + 777) % 1000 / 1000 * .10);
+  const [slant, flat, open] = EYES[face?.eyeShape] ?? EYES.almond, tall = .026 * p.eyeH * open;
+  const irisR = Math.min(p.irisR * .98, half * .66), columns = Math.max(6, Math.round(24 * detail));
+  const parts = { white: [], iris: [], pupil: [], frame: [], brow: [], lips: [], line: [] };
+  // u runs from the nose (-1) to the temple (1).
+  const upper = bent([[-1, -.35], [-.55, flat], [.45, flat + .22], [1, slant + .12]].map(([u, y]) => [u, y * tall]));
+  const lower = bent([[-1, -.35], [-.40, -.78], [.45, -.66], [1, slant + .12]].map(([u, y]) => [u, y * tall]));
+  const pick = k => hash(seed + k) % 1000 / 1000, cuts = BROW_CUTS[face?.browShape] ?? BROW_CUTS.straight;
+  const cut = BROWS[cuts[hash(seed + 881) % cuts.length]], below = bent(cut.map(([u, low]) => [u, low])), over = bent(cut.map(([u, , high]) => [u, high]));
+  const thick = .0125 * p.browThick * (.85 + pick(882) * .5), long = .90 + pick(883) * .16, gap = .041 + pick(884) * .009 + p.browLift * .6;
+  const tilt = p.browAngle * .5 - .02 - pick(885) * .11, nick = hash(seed + 886) % 11 === 0; // a shaved line now and then
   for (const side of [-1, 1]) {
-    const inner = depth(side * (cx - half), cy), outer = depth(side * (cx + half), cy);
-    // u and v run from -1 to 1 across the eye, u towards the temple.
-    const upper = u => tall * Math.pow(Math.max(0, 1 - u * u), .62) + .004 * u, lower = u => -tall * .78 * Math.pow(Math.max(0, 1 - u * u), .75) + .004 * u;
-    const point = (u, y, lift) => {
-      const x = side * (cx + u * half), rest = inner + (outer - inner) * (u + 1) / 2 + .010 * (1 - u * u);
-      return [x, cy + y, Math.max(rest, Math.max(depth(x, cy + y), 0) + .001) + lift];
-    };
-    const u = t => side * (t * 2 - 1);
-    parts.white.push(patch(n(12), 2, (t, s) => point(u(t), lower(u(t)) + (upper(u(t)) - lower(u(t))) * s, .002)));
-    const disc = (r, lift) => patch(n(10), 2, (t, s) => {
-      const a = (t * 2 - 1) * Math.PI / 2, dx = Math.sin(a) * r * .94, dy = Math.cos(a) * r * 1.08, // round once the head is broadened
-         at = side * dx / half;
-      const top = Math.min(upper(at), .002 + dy), bottom = Math.max(lower(at), .002 - dy);
-      return point(at, bottom + (top - bottom) * s, lift);
+    // The eye is a flat plate in front of the socket, so its edges stay straight.
+    const inner = depth(side * (cx - half), cy), outer = depth(side * (cx + half), cy), plate = u => inner + (outer - inner) * (u + 1) / 2;
+    let clear = 0;
+    for (let u = -1; u <= 1.01; u += .2) for (const edge of [lower, upper]) clear = Math.max(clear, depth(side * (cx + u * half), cy + edge(u)) - plate(u));
+    const field = (from, to, low, high, lift) => patch(columns, 1, (t, s) => {
+      const u = from + (to - from) * (side > 0 ? t : 1 - t);
+      return [side * (cx + u * half), cy + low(u) + (high(u) - low(u)) * s, plate(u) + clear + lift];
     });
-    parts.iris.push(disc(irisR, .005));
-    parts.pupil.push(disc(irisR * p.pupil, .008));
-    parts.line.push(patch(n(12), 1, (t, s) => { const v = u(t) * 1.04; return point(v, upper(Math.max(-1, Math.min(1, v))) - .002 + s * (.006 + .003 * (v + 1)), .007); }));
-    const slope = p.browAngle * .5, thick = .011 * p.browThick;
-    parts.brow.push(patch(n(8), 1, (t, s) => {
-      const v = u(t), x = side * (cx + .004 + v * .058), y = cy + .061 + p.browLift + .009 * (1 - v * v) - slope * v * .058 - .004 * v;
-      const h = y + (s - .5) * 2 * thick * (v > 0 ? 1 - .55 * v : 1);
-      return [x, h, Math.max(depth(x, h), .15) + .006];
+    const lid = bent([[-1.1, .06], [-.4, .26], [.5, .34], [1.12, .04]]), under = bent([[-1.1, .04], [.3, .16], [1.12, .04]]);
+    parts.frame.push(field(-1.1, 1.12, u => lower(u) - under(u) * tall, u => upper(u) + lid(u) * tall, 0));
+    parts.white.push(field(-1, 1, lower, upper, .002));
+    // Both blocks look a little to the nose and hang from the lid.
+    const block = (r, drop, lift) => field(-r / half - .04, r / half - .04, u => Math.max(lower(u), -drop), upper, lift);
+    parts.iris.push(block(irisR, irisR * 1.05, .004));
+    parts.pupil.push(block(irisR * p.pupil, irisR * .42, .006));
+    const piece = (from, to) => parts.brow.push(patch(columns, 2, (t, s) => {
+      const q = from + (to - from) * (side > 0 ? t : 1 - t), u = q * long, x = side * (cx + u * half);
+      const y = cy + gap - tilt * u * .05 + (below(q) + (over(q) - below(q)) * s) * thick;
+      return [x, y, Math.max(depth(x, y), depth(x, y + .006), depth(x, y - .006), .1) + .006];
     }));
+    const [start, end] = [cut[0][0], cut.at(-1)[0]];
+    if (nick) { piece(start, .42); piece(.56, end); } else piece(start, end);
   }
-  // Corners slightly up: a face at rest, not a scowl.
-  const wide = .058, my = .262;
-  const mouth = (from, to, lift) => patch(n(12), 1, (t, s) => {
-    const v = t * 2 - 1, x = v * wide, y = my + .010 * v * v + (from + (to - from) * s) * (1 - v * v) * p.lips;
-    return [x, y, Math.max(depth(x, y), .15) + lift];
+  const wide = .060, my = .262, curve = bent([[-1, .006], [-.45, .002], [0, -.002], [.45, .002], [1, .006]]);
+  const mouth = (from, to, lift, w = 1) => patch(columns, 1, (t, s) => {
+    const v = (t * 2 - 1) * w, x = v * wide, y = my + curve(v) + from(v) + (to(v) - from(v)) * s;
+    return [x, y, Math.max(depth(x, y), .1) + lift];
   });
-  parts.lips.push(mouth(-.017, .013, .004));
-  parts.line.push(mouth(-.0025, .0015, .006));
+  const full = p.lips, edge = h => bent([[-1, 0], [-.4, h], [.4, h], [1, 0]]);
+  parts.lips.push(mouth(edge(-.017 * full), edge(.009 * full), .004, .92));
+  parts.line.push(mouth(edge(-.0022), edge(.0026), .006));
   return Object.fromEntries(Object.entries(parts).map(([name, list]) => [name, mergeParts(list)]));
 }
 
@@ -313,11 +346,11 @@ export function buildHead(head, material, { face, skinTone, hairColor, hairstyle
   if (!['long', 'buzz'].includes(hairstyle) && !face?.dyed && hash(seed + 777) % 4 === 0) layers.push(beardGeometry(p, hash(seed + 778) % 2));
   const hair = mergeParts(layers), skinMat = material(skinTone), hairMat = material(hairColor);
   const tint = (color, by) => new THREE.Color(color).multiply(new THREE.Color(by)).getHex();
-  const colors = { white: 0xffffff, iris: face?.iris ?? 0x3a2417, pupil: 0x0c0a09, line: tint(skinTone, 0x4a2e2a), brow: hairColor === face?.hair ? face.brow : hairColor, lips: tint(skinTone, 0xd79a92) };
+  const colors = { white: 0xffffff, iris: face?.iris ?? 0x3a2417, pupil: 0x0c0a09, frame: tint(skinTone, 0x7d4b3c), line: tint(skinTone, 0x3a1f1c), brow: hairColor === face?.hair ? face.brow : hairColor, lips: tint(skinTone, 0xd9a59a) };
   const paints = Object.fromEntries(Object.entries(colors).map(([name, color]) => [name, Object.assign(material(color), { flatShading: false })]));
   const depth = faceDepth(skin), lod = new THREE.LOD();
   for (const [distance, detail] of [[0, 1], [20, .3]]) {
-    const level = new THREE.Group(), features = faceFeatures(p, depth, seed, detail);
+    const level = new THREE.Group(), features = faceFeatures(p, depth, seed, face, detail);
     level.add(new THREE.Mesh(skin, skinMat), ...Object.entries(features).map(([name, geometry]) => new THREE.Mesh(geometry, paints[name])), new THREE.Mesh(hair, hairMat));
     level.children[0].castShadow = level.children.at(-1).castShadow = true;
     lod.addLevel(level, distance);
