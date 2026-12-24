@@ -12,19 +12,51 @@ export function addMesh(parent, geometry, material, x = 0, y = 0, z = 0) {
   return result;
 }
 
+// The kind of GPU asked for, remembered for both sports. Storage may be blocked.
+const POWER_KEY = 'touchline-gpu';
+export function savedPower() {
+  try { return localStorage.getItem(POWER_KEY) === 'low-power' ? 'low-power' : 'high-performance'; } catch { return 'high-performance'; }
+}
+export function savePower(power) {
+  try { localStorage.setItem(POWER_KEY, power); } catch { /* lasts until the page closes */ }
+}
+
+function makeRenderer(power) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: power });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  return renderer;
+}
+
+// Goes on with the same scene on another GPU. A context keeps the GPU it was
+// made on, so the renderer is replaced; three.js uploads everything again.
+// Throws, with the old picture still running, when no new context can be had.
+export function swapRenderer(view, power) {
+  const old = view.renderer, next = makeRenderer(power);
+  next.setPixelRatio(view.load?.full ?? old.getPixelRatio());
+  next.toneMappingExposure = old.toneMappingExposure;
+  view.renderer = next;
+  view.power = power;
+  view.load = null; // how fast the new one is remains to be seen
+  view.controls.disconnect();
+  old.domElement.replaceWith(next.domElement);
+  view.controls.connect(next.domElement);
+  view.fit();
+  old.dispose();
+  old.forceContextLoss();
+}
+
 // Scene, renderer, camera, (initially disabled) orbit controls, the ring
 // under the ball holder and resize handling, shared by both sports.
 export function initView(view, container, o) {
   view.scene = new THREE.Scene();
   view.scene.background = new THREE.Color(o.sky);
   view.scene.fog = new THREE.Fog(o.sky, o.fog[0], o.fog[1]);
-  const renderer = view.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  const renderer = view.renderer = makeRenderer(view.power = savedPower());
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, o.pixelRatio));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = o.exposure;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
   view.camera = new THREE.PerspectiveCamera(o.fov, 1, o.near, o.far);
   view.camera.position.set(...o.position);
@@ -36,12 +68,13 @@ export function initView(view, container, o) {
     new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: .8 }));
   view.halo.rotation.x = -Math.PI / 2;
   view.scene.add(view.halo);
-  view.resize = new ResizeObserver(() => {
+  view.fit = () => {
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
-    renderer.setSize(w, h, false);
+    view.renderer.setSize(w, h, false);
     view.camera.aspect = w / h;
     view.camera.updateProjectionMatrix();
-  });
+  };
+  view.resize = new ResizeObserver(view.fit);
   view.resize.observe(container);
 }
 

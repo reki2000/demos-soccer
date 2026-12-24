@@ -85,6 +85,8 @@ npm test         # 試合ロジックとアニメーションの検証
 
 描画負荷：人物の部品は `src/fuse.js` で1人あたり数回の描画にまとめる。遅い端末では `easeResolution`（`src/scene-kit.js`）が解像度を自動で下げる。
 
+GPUの表示と切り替え：再生バーの右端に、描画に使っているGPUの名前を出す（`src/gpu.js`）。ブラウザはGPUの一覧を渡さないので、「高性能」と「省電力」の両方を試し、違うGPUが返るときだけ選べる。
+
 ## クレジット
 
 - 選手の頭部モデル: Quaternius「Universal Base Characters」(CC0) — https://quaternius.itch.io/universal-base-characters
