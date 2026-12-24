@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import {addMesh as mesh} from '../src/scene-kit.js';
 import {addHand} from '../src/hands.js';
+import {limb, boot} from '../src/body-shape.js';
 import {shirtTexture} from '../src/kits.js';
-import {buildImportedHead, addNeck, faceFor, SQUAD_FACE_POOLS, HAIRSTYLES} from '../src/face.js';
+import {buildHead, addNeck, faceFor, SQUAD_FACE_POOLS, HAIRSTYLES} from '../src/face.js';
 
+const shape = (parent, mat, sections, sides = 8, options) => mesh(parent, limb(sections, sides, options), mat);
 const material = (color, roughness = .8) => new THREE.MeshStandardMaterial({color, roughness, flatShading: true});
 export const HIP_HEIGHT = .99;
 export const HIP_WIDTH = .095;
@@ -24,7 +26,6 @@ export function createAthlete(player, team) {
   const face = faceFor(SQUAD_FACE_POOLS[team.id] ?? SQUAD_FACE_POOLS.tokyo, faceSeed);
   const skin = material(face.skin);
   const look = player.look ?? player.id;
-  skin.flatShading = main.flatShading = false;
   // A coach wears a suit, a substitute a warm-up top; players the club jersey.
   const cloth = team.suit ? main : null, sleeve = cloth ?? skin;
   const jersey = main.clone(), pattern = cloth || player.warmup ? null
@@ -37,16 +38,12 @@ export function createAthlete(player, team) {
   const frame=.94+player.slot*.032;
   torso.scale.set(frame,1-hipRise,1+(frame-1)*.7);
   // A pelvis mass bridges waist and thighs at the hip line.
-  mesh(pelvis, new THREE.SphereGeometry(.16, 10, 8), trim, 0, -.005, 0).scale.set(1.15, .62, .85);
+  shape(pelvis, trim, [[-.10, .150, .110], [-.04, .182, .130], [.05, .180, .130], [.09, .160, .118]], 10);
   // Slim athletic torso: narrower waist, still wider left/right than
   // front/back, like a jersey on a lean frame. (Y values are hip-relative.)
-  mesh(torso,new THREE.LatheGeometry([
-    [.172,.045], [.171,.09], [.154,.20], [.178,.36], [.197,.48],
-    [.184,.53], [.125,.58], [.079,.60]
-  ].map(([radius,y])=>new THREE.Vector2(radius,y)),16),jersey,0,0,0)
-    .scale.set(1.12,1,.84);
-  mesh(torso,new THREE.CylinderGeometry(.158,.164,.16,16),trim,0,.02,0)
-    .scale.set(1.08,1,.84);
+  shape(torso, jersey, [[.045, .192, .142], [.10, .188, .140], [.20, .172, .130], [.34, .198, .150], [.46, .220, .158],
+    [.53, .204, .138], [.58, .138, .104], [.60, .088, .070]], 12);
+  shape(torso, trim, [[-.06, .178, .130], [.10, .172, .128]], 12);
   // Neckline in the trim colour.
   mesh(torso,new THREE.CylinderGeometry(.088,.098,.045,8),trim,0,.585,-.045)
     .scale.set(1,1,.9);
@@ -55,8 +52,8 @@ export function createAthlete(player, team) {
   const head = new THREE.Group();
   head.position.set(0, .83, 0);
   torso.add(head);
-  // Imported CC0 head (shared with soccer), morphed by face type.
-  buildImportedHead(head, material, {
+  // The head shared with soccer, shaped by face type.
+  buildHead(head, material, {
     face, skinTone: face.skin, hairColor: face.hair,
     hairstyle: HAIRSTYLES[(look * 7 + player.slot * 3) % HAIRSTYLES.length],
     seed: faceSeed, f: 1.02, seat: -.25,
@@ -68,36 +65,34 @@ export function createAthlete(player, team) {
     thigh.position.set(side * HIP_WIDTH,0,0);
     thigh.rotation.order = 'ZXY';
     pelvis.add(thigh);
-    mesh(thigh, new THREE.CylinderGeometry(.078,.064,.46,7), sleeve, 0,-.22,0);
-    mesh(thigh, new THREE.CylinderGeometry(.092,.078,.21,7), trim, 0,-.055,0);
+    shape(thigh, sleeve, [[-.48, .054, .058, .004], [-.40, .062, .067, .006], [-.28, .077, .082, .006], [-.10, .080, .084]]);
+    shape(thigh, trim, [[-.245, .098, .104], [-.12, .094, .100], [.05, .084, .094]]);
     // Shorts side stripe in the jersey colour.
-    mesh(thigh, new THREE.BoxGeometry(.018,.19,.05), main, side * .088,-.055,0);
+    mesh(thigh, new THREE.BoxGeometry(.018,.19,.05), main, side * .092,-.115,0);
     const knee = new THREE.Group();
     knee.position.y = -.47;
     thigh.add(knee);
-    mesh(knee, new THREE.IcosahedronGeometry(.07,1), sleeve, 0,0,0);
-    mesh(knee, new THREE.LatheGeometry([
-      [.044,-.45], [.044,-.36], [.055,-.24], [.067,-.14], [.064,-.07], [.052,0]
-    ].map(([r,y])=>new THREE.Vector2(cloth ? .066 : r,y)),14), sleeve, 0,0,0);
+    mesh(knee, new THREE.IcosahedronGeometry(.062,1), sleeve, 0,0,0);
+    shape(knee, sleeve, [[-.46, .038, .042], [-.36, .041, .046, -.002], [-.24, .056, .064, -.010], [-.14, .064, .074, -.014], [-.06, .058, .064, -.006], [0, .054, .056]]
+      .map(([y, x, z, f]) => cloth ? [y, .066, .068] : [y, x, z, f]));
     const ankle = new THREE.Group();
     ankle.position.y = -.46;
     knee.add(ankle);
-    mesh(ankle, new THREE.SphereGeometry(1,16,10), shoe, 0,-.052,.066).scale.set(.067,.060,.134);
+    mesh(ankle, boot(), shoe, 0, -.018, 0).scale.set(1.12, 1, 1);
     // Light sole under the shoe.
-    mesh(ankle, new THREE.SphereGeometry(1,16,8), material(0xf3f0e6), 0,-.097,.07).scale.set(.069,.018,.136);
+    mesh(ankle, boot(true), material(0xf3f0e6), 0, -.018, 0).scale.set(1.12, 1, 1);
     legs.push({hip:thigh, knee, ankle});
     const arm = new THREE.Group();
     arm.scale.setScalar(.97+.022*player.slot);
     arm.position.set(side * .222,.54,0);
     torso.add(arm);
     const upper = cloth ?? (player.warmup ? main : skin);
-    mesh(arm,new THREE.SphereGeometry(.081,14,10),upper,0,-.035,0).scale.set(1,1.38,.95);
-    mesh(arm,new THREE.CylinderGeometry(.054,.046,.14,7),upper,0,-.17,0);
+    shape(arm, upper, [[-.26, .043, .046], [-.19, .050, .056, .003], [-.12, .057, .062, .003], [-.05, .070, .076], [.01, .064, .072], [.04, .038, .048]]);
     const elbow = new THREE.Group();
     elbow.position.y = -.245;
     arm.add(elbow);
-    mesh(elbow,new THREE.IcosahedronGeometry(.062,1),sleeve,0,0,0);
-    mesh(elbow,new THREE.CylinderGeometry(.052,.042,.25,7),sleeve,0,-.125,0);
+    mesh(elbow,new THREE.IcosahedronGeometry(.047,1),sleeve,0,0,0);
+    shape(elbow, sleeve, [[-.26, .031, .027], [-.20, .036, .033], [-.09, .051, .049], [-.02, .046, .047]]);
     const wrist = new THREE.Group();
     wrist.position.y=-.255;
     elbow.add(wrist);

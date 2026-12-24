@@ -198,7 +198,7 @@ test('basketball default camera is the ball-follow mode',()=>{
 
 test('basketball athletes have faces, varied hair and a body hanging from the hips',()=>{
   const source=readFileSync(new URL('../basketball/athlete.js',import.meta.url),'utf8');
-  assert.match(source,/buildImportedHead\(head, material, \{/);
+  assert.match(source,/buildHead\(head, material, \{/);
   assert.match(source,/f: 1\.02/);
   assert.match(source,/HAIRSTYLES\[/);
   assert.ok(['sidepart','afro'].every(style=>HAIRSTYLES.includes(style)));

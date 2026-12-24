@@ -3,9 +3,10 @@ import {keeperArmScale} from './keeper.js';
 import * as THREE from 'three';
 import { addMesh as mesh, disposeObject } from './scene-kit.js';
 import { getPlayerProfile } from './roster.js';
-import { buildImportedHead, addNeck } from './face.js';
+import { buildHead, addNeck } from './face.js';
 import { fnv1a } from './seeded.js';
 import { addHand } from './hands.js';
+import { limb, boot } from './body-shape.js';
 import { shirtTexture } from './kits.js';
 export { posePlayer } from './player-pose.js';
 
@@ -19,24 +20,14 @@ function joint(parent, x, y, z = 0) {
 }
 
 
-function segment(parent, top, bottom, length, mat, y = -length / 2) {
-  return mesh(parent, new THREE.CylinderGeometry(top, bottom, length, 8), mat, 0, y);
-}
+// Sections from the lowest to the highest: see body-shape.js.
+const shape = (parent, mat, sections, sides, options) => mesh(parent, limb(sections, sides, options), mat);
 
-// Cross-sections run from the lowest point to the highest in joint space.
-function shapedSegment(parent, rings, depth, mat) {
-  const profile = rings.map(([y, radius]) => new THREE.Vector2(radius, y));
-  const part = mesh(parent, new THREE.LatheGeometry(profile, 16), mat, 0, 0);
-  part.scale.z = depth;
-  return part;
-}
-
-// The head is the imported CC0 base model (face.js / head-model.js),
-// morphed per player: face type drives jaw, eyes, brows, nose and lips,
-// and the hairstyle picks one of the model's hair variants. A stable
+// The head (face.js, head-shape.js) is shaped per player: the face type drives
+// jaw, eyes, brows, nose and lips, and the hairstyle its hair. A stable
 // per-player seed keeps each face's jitter identical across rebuilds.
 function addHead(head, profile) {
-  buildImportedHead(head, material, {
+  buildHead(head, material, {
     face: profile.face, skinTone: profile.skin, hairColor: profile.hairColor,
     hairstyle: profile.hairstyle, seed: fnv1a(profile.name ?? ''), f: 1,
   });
@@ -66,18 +57,15 @@ export function createPlayer(p, team) {
   const shorts = material(p.slot === 0 ? 0x283b34 : team.shorts);
   const skin = material(profile.skin);
   const sock = material(p.slot === 0 ? 0x364c3b : team.shirt);
-  const boot = material(p.role === 'referee' ? 0x17191c : p.id % 3 === 0 ? 0xf49b66 : 0x24302b);
+  const stud = material(0xe9e6da), leather = material(p.role === 'referee' ? 0x17191c : p.id % 3 === 0 ? 0xe8452f : 0x24302b);
   const trim = material(p.slot === 0 ? 0xf4f1e5 : team.shorts);
   const pelvis = joint(g, 0, HIP_HEIGHT);
   pelvis.scale.x = profile.build;
-  segment(pelvis, .165, .175, .18, shorts, .035).scale.z = .62;
+  shape(pelvis, shorts, [[-.055, .172, .108], [.04, .170, .110], [.125, .152, .098]], 10, { square: .06 });
   const torso = joint(pelvis, 0, .08);
-  body.flatShading = kit.flatShading = sock.flatShading = skin.flatShading = false;
-  shapedSegment(torso, [[.01, 0], [.01, .168], [.06, .171], [.15, .153],
-    [.28, .173], [.39, .204], [.46, .212], [.49, .19], [.53, .098], [.54, .07]],
-    .63, body);
-  shapedSegment(torso, [[.132, .157], [.153, .156]], .64, trim);
-  shapedSegment(torso, [[.52, .106], [.545, .084], [.55, .07]], .86, trim);
+  shape(torso, body, [[-.005, .176, .116], [.10, .156, .104], [.20, .164, .110, .004], [.33, .196, .130, .010],
+    [.42, .210, .124, .006], [.470, .206, .100, 0], [.508, .168, .086, -.004], [.54, .078, .068, -.004]], 12, { square: .05 });
+  shape(torso, trim, [[.505, .096, .084, -.004], [.538, .084, .076, -.004], [.550, .070, .064, -.004]], 12);
   const head = joint(torso, 0, .715, .034);
   // From inside the collar to under the skull, behind the jaw.
   addNeck(torso, skin, [[.50, -.006, .066, .056], [.56, -.008, .057, .052], [.61, -.010, .054, .054], [.68, -.006, .055, .064]]);
@@ -93,24 +81,23 @@ export function createPlayer(p, team) {
   for (const side of [-1, 1]) {
     const hip = joint(pelvis, side * .092, 0);
     hip.scale.setScalar(legScale);
-    segment(hip, .095, .08, .23, shorts);
-    segment(hip, .078, .055, .23, trousers ? shorts : skin, -.345).scale.z = profile.build;
+    shape(hip, shorts, [[-.245, .094, .098], [-.13, .092, .098], [.02, .082, .092]], 8);
+    shape(hip, trousers ? shorts : skin, [[-THIGH - .02, .050, .054, .004], [-.38, .062, .066, .006], [-.29, .074, .079, .008], [-.20, .078, .082, .006]].map(([y, x, z, f]) => [y, x, z * profile.build, f]), 8);
     const knee = joint(hip, 0, -THIGH);
-    mesh(knee, new THREE.IcosahedronGeometry(.06, 1), trousers ? shorts : skin, 0, -.005);
-    shapedSegment(knee, [[-SHIN, .039], [-.40, .041], [-.29, .047],
-      [-.17, .064], [-.11, .068], [-.045, .058], [0, .053]],
-      1.08*profile.build, trousers ? shorts : sock);
+    mesh(knee, new THREE.IcosahedronGeometry(.057, 1), trousers ? shorts : skin, 0, -.004, .003);
+    shape(knee, trousers ? shorts : sock, [[-SHIN - .01, .036, .040], [-.36, .038, .043, -.002], [-.25, .052, .060, -.010],
+      [-.15, .062, .072, -.014], [-.07, .056, .062, -.006], [-.02, .053, .056]].map(([y, x, z, f = 0]) => [y, x, z * profile.build, f]), 8);
     const ankle = joint(knee, 0, -SHIN);
-    const shoe = mesh(ankle, new THREE.SphereGeometry(.1, 16, 10), boot, 0, -.04, .065);
-    shoe.scale.set(.66, .52, 1.45);
+    mesh(ankle, boot(), leather);
+    mesh(ankle, boot(true), stud);
     legs.push({ hip, knee, ankle });
     const shoulder = joint(torso, side * .205, .465);
     shoulder.scale.setScalar(keeper ? keeperArmScale({...p,profile}) : .95+.018*(p.slot%7));
-    segment(shoulder, .078, .064, .15, kit);
-    segment(shoulder, .056, .042, .15, skin, -.225);
+    shape(shoulder, kit, [[-.165, .070, .072], [-.08, .065, .072], [-.01, .057, .071], [.014, .036, .056], [.025, .014, .032]], 8);
+    shape(shoulder, skin, [[-.315, .038, .041], [-.25, .044, .049, .003], [-.18, .049, .054, .003], [-.12, .050, .053]], 8);
     const elbow = joint(shoulder, 0, -.30);
-    segment(elbow, .046, .03, .26, skin);
-    if (keeper) segment(elbow, .046, .053, .06, trim, -.23);
+    shape(elbow, skin, [[-.262, .027, .023], [-.20, .032, .029], [-.09, .046, .044], [-.03, .044, .044], [.02, .036, .038]], 8);
+    if (keeper) shape(elbow, trim, [[-.26, .053, .050], [-.20, .046, .044]], 8);
     arms.push({ shoulder, elbow, palm: joint(elbow, 0, -.285), hand: addHand(elbow, side, glove ?? skin, { y: -.235, size: keeper ? 1.3 : 1 }), side });
   }
   if (typeof document !== 'undefined' && !['coach', 'referee'].includes(p.role)) {
