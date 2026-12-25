@@ -357,5 +357,14 @@ export function buildHead(head, material, { face, skinTone, hairColor, hairstyle
   }
   grp.add(lod);
   head.add(grp);
+  // How large it came out, for the plain head seen from far away.
+  const box = geometry => {
+    geometry.computeBoundingBox();
+    const b = geometry.boundingBox.clone();
+    b.min.multiply(grp.scale).add(grp.position);
+    b.max.multiply(grp.scale).add(grp.position);
+    return b;
+  };
+  head.userData.size = { skin: box(skin), hair: box(hair) };
   return grp;
 }

@@ -14,12 +14,12 @@ function person() {
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     parts.push(g);
   };
-  const limb = (top, bottom, length) => new THREE.CylinderGeometry(top, bottom, length, 7);
+  const limb = (top, bottom, length) => new THREE.CylinderGeometry(top, bottom, length, 5);
   add(limb(.17, .16, .5), 0x2c8f57, 0, .80, 0, [.16, 0, 0]);       // bib
   add(limb(.10, .17, .1), 0x24313a, 0, 1.08, .04);
-  add(new THREE.SphereGeometry(.115, 10, 8), 0xc99570, 0, 1.24, .07);
-  add(new THREE.SphereGeometry(.125, 10, 5, 0, 7, 0, 1.5), 0x23201e, 0, 1.26, .045, [-.3, 0, 0]);
-  add(new THREE.CylinderGeometry(.17, .17, .05, 10), 0x4a5054, 0, .52, -.02);
+  add(new THREE.SphereGeometry(.115, 7, 5), 0xc99570, 0, 1.24, .07);
+  add(new THREE.SphereGeometry(.125, 7, 3, 0, 7, 0, 1.5), 0x23201e, 0, 1.26, .045, [-.3, 0, 0]);
+  add(new THREE.CylinderGeometry(.17, .17, .05, 7), 0x4a5054, 0, .52, -.02);
   add(limb(.02, .02, .5), 0x4a5054, 0, .26, -.02);
   for (const side of [-1, 1]) {
     add(limb(.085, .07, .42), 0x2b3440, side * .12, .53, .2, [Math.PI / 2 - .1, 0, 0]);

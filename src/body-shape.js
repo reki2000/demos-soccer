@@ -4,8 +4,9 @@ import * as THREE from 'three';
 
 // `sections`: [y, half width, half depth, shift forward]. `square` above 0
 // pushes the corners out, from an oval towards a box. Texture coordinates run
-// as on a lathe: round from the front, and up along the sections.
-export function limb(sections, sides = 8, { square = 0, turn = 0 } = {}) {
+// as on a lathe: round from the front, and up along the sections. `open`
+// leaves out the ends, where neighbouring parts hide them.
+export function limb(sections, sides = 8, { square = 0, turn = 0, open = false } = {}) {
   const position = [], uv = [], index = [];
   sections.forEach(([y, rx, rz = rx, z = 0], r) => {
     for (let k = 0; k <= sides; k++) {
@@ -15,7 +16,7 @@ export function limb(sections, sides = 8, { square = 0, turn = 0 } = {}) {
       if (r && k) { const i = r * (sides + 1) + k, below = i - sides - 1; index.push(below - 1, below, i, below - 1, i, i - 1); }
     }
   });
-  for (const [r, up] of [[0, false], [sections.length - 1, true]]) { // closed ends
+  if (!open) for (const [r, up] of [[0, false], [sections.length - 1, true]]) { // closed ends
     const [y, , , z = 0] = sections[r], from = r * (sides + 1), middle = position.push(0, y, z) / 3 - 1;
     uv.push(.5, up ? 1 : 0);
     for (let k = 0; k < sides; k++) index.push(...(up ? [from + k, from + k + 1, middle] : [from + k + 1, from + k, middle]));
@@ -46,6 +47,14 @@ export function boot(sole = false) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+// The same boot from far away: a wedge.
+export function farBoot() {
+  const g = new THREE.BoxGeometry(.1, .11, .27).translate(0, -.04, .06), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 0 && p.getZ(i) > .1) p.setY(i, -.06);
   g.computeVertexNormals();
   return g;
 }

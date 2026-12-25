@@ -19,8 +19,8 @@ void main() {
   float here = metres(at), own = soft(here);
   vec4 sum = vec4(texture2D(picture, at).rgb, 1.);
   float turn = fract(sin(dot(gl_FragCoord.xy, vec2(12.99, 78.23))) * 43758.5) * .7;
-  for (int i = 1; i <= 22; i++) {
-    float r = sqrt(float(i) / 22.), a = float(i) * 2.39996 + turn;
+  for (int i = 1; i <= 16; i++) {
+    float r = sqrt(float(i) / 16.), a = float(i) * 2.39996 + turn;
     vec2 p = at + vec2(cos(a), sin(a)) * r * pixel;
     float there = metres(p), blur = soft(there);
     // Something sharp in front never smears over what is behind it.
@@ -50,7 +50,8 @@ export class FocusBlur {
     renderer.getDrawingBufferSize(this.size);
     const { x, y } = this.size;
     if (!this.target) {
-      this.target = new THREE.WebGLRenderTarget(x, y, { samples: 4, depthTexture: new THREE.DepthTexture(x, y, THREE.UnsignedIntType) });
+      this.target = new THREE.WebGLRenderTarget(x, y, { samples: 4, stencilBuffer: true,
+        depthTexture: Object.assign(new THREE.DepthTexture(x, y, THREE.UnsignedInt248Type), { format: THREE.DepthStencilFormat }) });
       // Finished colours go into the texture, exactly as they would on screen.
       this.target.isXRRenderTarget = true;
       this.target.texture.colorSpace = THREE.SRGBColorSpace;

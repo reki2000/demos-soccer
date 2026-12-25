@@ -13,7 +13,7 @@ export const WEATHER = {
   dusk: { label: '夕暮れ', sky: 0xc98c7b, fog: 0xd49a81, sun: 1.7, ambient: 1.6, exposure: 1, far: 620,
     high: 0x3c4a7d, low: 0xf0a878, glow: 0xffc27a, cover: .55, lights: 1.1 },
 };
-const material = (color, extras = {}) => new THREE.MeshStandardMaterial({ color, roughness: .85, ...extras });
+const material = (color, extras = {}) => new THREE.MeshLambertMaterial({ color, ...extras });
 const mesh = (group, geometry, mat, x, y, z) => {
   const m = new THREE.Mesh(geometry, mat); m.position.set(x,y,z); group.add(m); return m;
 };
@@ -76,18 +76,22 @@ function createSky() {
         vec3 color = mix(low, high, pow(smoothstep(0., .75, h), .62));
         float facing = max(dot(d, normalize(sun)), 0.);
         color += glow * (pow(facing, 6.) * .22 + pow(facing, 900.) * 2.);
+        float open = smoothstep(.02, .16, h);
+        if (open > 0.) {
         vec2 p = d.xz / (h + .16) * 1.5 + time * .004;
         float body = cloud(p), depth = smoothstep(1.02 - cover * .72, 1.18 - cover * .55, body);
         float shade = cloud(p + normalize(sun).xz * .12) - body;
         vec3 puff = mix(mix(low, high, .25), mix(glow, vec3(1.), .55), clamp(.62 - shade * 2.6, 0., 1.));
-        color = mix(color, puff, depth * smoothstep(.02, .16, h) * .92);
+        color = mix(color, puff, depth * open * .92);
+        }
         gl_FragColor = vec4(color, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), material);
-  sky.renderOrder = -1;
+  // Last of the solid things: only what is left open needs its clouds.
+  sky.renderOrder = 9;
   sky.frustumCulled = false;
   return sky;
 }
@@ -142,7 +146,7 @@ function sugarloaf(w, h, seed) {
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.computeVertexNormals();
-  return new THREE.Mesh(geometry, material(0xffffff, { vertexColors: true, roughness: 1 }));
+  return new THREE.Mesh(geometry, material(0xffffff, { vertexColors: true }));
 }
 
 const CITY = {
@@ -175,7 +179,7 @@ export class StadiumEnvironment {
     this.makeCity(CITY[id]??CITY.tokyo,id,random);
     if(id==='tokyo')this.makeTower(-190,-230);
     if(rio) {
-      const waterMat=material(0x2b86a4,{map:this.textures.water,roughness:.22,metalness:.35});
+      const waterMat=new THREE.MeshStandardMaterial({color:0x2b86a4,map:this.textures.water,roughness:.22,metalness:.35});
       this.water=mesh(this.group,new THREE.PlaneGeometry(700,1700),waterMat,520,-1.1,0);this.water.rotation.x=-Math.PI/2;
       const shore=mesh(this.group,new THREE.PlaneGeometry(26,1500),material(0xdac79c),166,-1.0,0);shore.rotation.x=-Math.PI/2;
       [[-330,-190,80,150],[-250,-330,70,95],[-400,-20,95,120],[-350,190,85,170],[-190,350,75,90],[60,-430,80,110],[330,-330,42,135],[395,-265,36,70],[300,390,60,90]]
@@ -207,7 +211,7 @@ export class StadiumEnvironment {
         } else if(random()<.7)parts.push(block(w*.35,2.4,d*.3,x+w*.15,z,turn,0x8f9492,h-1,true));
       }
     }
-    this.facade=material(0xffffff,{map:this.textures.windows??null,emissiveMap:this.textures.lights??null,emissive:0xffffff,emissiveIntensity:0,vertexColors:true,roughness:.7});
+    this.facade=material(0xffffff,{map:this.textures.windows??null,emissiveMap:this.textures.lights??null,emissive:0xffffff,emissiveIntensity:0,vertexColors:true});
     const city=new THREE.Mesh(mergeGeometries(parts),this.facade);city.name='街並み';
     for(const piece of parts)piece.dispose();
     this.group.add(city);
@@ -240,17 +244,23 @@ export class StadiumEnvironment {
       if(palms&&Math.cos(a)*r>150)continue;
       spots.push([Math.cos(a)*r,Math.sin(a)*r,.75+random()*.7,random()*6]);
     }
-    const crown=new THREE.IcosahedronGeometry(1,2),p=crown.attributes.position;
+    const crown=new THREE.IcosahedronGeometry(1,1),p=crown.attributes.position;
     for(let i=0;i<p.count;i++){
       // Lumpy foliage rather than a ball; equal positions move together.
       const x=p.getX(i),y=p.getY(i),z=p.getZ(i),k=1+.2*Math.sin(x*7+y*5)*Math.cos(z*6-y*4);
       p.setXYZ(i,x*k,y*k,z*k);
     }
     crown.computeVertexNormals();
-    const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.16,.32,1,5),material(0x63553d),spots.length);
-    const crowns=new THREE.InstancedMesh(crown,material(0xffffff,{flatShading:true,roughness:1}),spots.length*2);
+    this.trees=new THREE.Group();this.trees.name='木立';
+    const stem=new THREE.CylinderGeometry(.16,.32,1,5,1,true),bark=material(0x63553d),leaves=material(0xffffff,{flatShading:true});
     const o=new THREE.Object3D(),color=new THREE.Color();
-    spots.forEach(([x,z,size,turn],i)=>{
+    // One group for each eighth of the way round: those out of view are skipped.
+    for(let part=0;part<8;part++){
+    const near=spots.filter(([x,z])=>Math.min(7,Math.floor((Math.atan2(z,x)/Math.PI+1)*4))===part);
+    if(!near.length)continue;
+    const trunks=new THREE.InstancedMesh(stem,bark,near.length);
+    const crowns=new THREE.InstancedMesh(crown,leaves,near.length*2);
+    near.forEach(([x,z,size,turn],i)=>{
       const tall=(palms?8:4)*size;
       o.rotation.set(0,turn,0);o.position.set(x,tall/2-1,z);o.scale.set(size,tall,size);o.updateMatrix();trunks.setMatrixAt(i,o.matrix);
       for(let k=0;k<2;k++){
@@ -260,7 +270,9 @@ export class StadiumEnvironment {
         crowns.setMatrixAt(i*2+k,o.matrix);crowns.setColorAt(i*2+k,color.setHSL((palms?.3:.27)+random()*.05,.28+random()*.1,.24+random()*.09));
       }
     });
-    this.group.add(trunks,crowns);
+    this.trees.add(trunks,crowns);
+    }
+    this.group.add(this.trees);
   }
 
   setWeather(id) {
@@ -269,6 +281,12 @@ export class StadiumEnvironment {
     u.high.value.set(w.high);u.low.value.set(w.low);u.glow.value.set(w.glow);u.cover.value=w.cover;
     u.sun.value.set(-45,id==='dusk'?28:90,30);
     if(this.facade)this.facade.emissiveIntensity=w.lights;
+  }
+
+  // From inside the bowl, below its rim, the lower trees outside are hidden.
+  hideBehindStands(camera) {
+    const {x,y,z}=camera.position;
+    this.trees.visible=!(y<14&&Math.abs(x)<70&&Math.abs(z)<52);
   }
 
   update(dt) {

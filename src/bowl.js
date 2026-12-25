@@ -118,18 +118,29 @@ export function createSeating(tiers, colorAt, stairColor = 0xb9bcb2) {
     -.23, .42, .2, .23, .42, .2, .23, .40, -.18, -.23, .40, -.18, .22, .83, -.26, -.22, .83, -.26], 3));
   chair.setIndex([0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5]);
   chair.computeVertexNormals();
-  const chairs = new THREE.InstancedMesh(chair,
-    new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), seats.length);
+  const cloth = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   const object = new THREE.Object3D(), color = new THREE.Color();
-  seats.forEach((seat, i) => {
-    object.position.set(seat.x, seat.y, seat.z);
-    object.rotation.set(0, Math.atan2(-seat.nx, -seat.nz), 0);
-    object.scale.setScalar(1);
-    object.updateMatrix();
-    chairs.setMatrixAt(i, object.matrix);
-    chairs.setColorAt(i, color.set(colorAt(seat)));
-  });
-  const steps = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1),
+  // Parts of the bowl, so that those outside the picture are left out.
+  const parts = Array.from({ length: 12 }, () => []);
+  for (const seat of seats) parts[Math.min(11, Math.floor((Math.atan2(seat.z, seat.x) / Math.PI + 1) * 6))].push(seat);
+  for (const part of parts.filter(p => p.length)) {
+    const chairs = new THREE.InstancedMesh(chair, cloth, part.length);
+    chairs.receiveShadow = true;
+    group.add(chairs);
+    part.forEach((seat, i) => {
+      object.position.set(seat.x, seat.y, seat.z);
+      object.rotation.set(0, Math.atan2(-seat.nx, -seat.nz), 0);
+      object.updateMatrix();
+      chairs.setMatrixAt(i, object.matrix);
+      chairs.setColorAt(i, color.set(colorAt(seat)));
+    });
+  }
+  // Only the top and the front of a step can be seen.
+  const step = new THREE.BufferGeometry();
+  step.setAttribute('position', new THREE.Float32BufferAttribute([-.5, .5, .5, .5, .5, .5, .5, .5, -.5, -.5, .5, -.5, -.5, -.5, .5, .5, -.5, .5, .5, .5, .5, -.5, .5, .5], 3));
+  step.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  step.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  const steps = new THREE.InstancedMesh(step,
     new THREE.MeshLambertMaterial({ color: stairColor }), stairs.length);
   stairs.forEach((step, i) => {
     const { depth, rise } = step.tier;
@@ -139,8 +150,8 @@ export function createSeating(tiers, colorAt, stairColor = 0xb9bcb2) {
     object.updateMatrix();
     steps.setMatrixAt(i, object.matrix);
   });
-  chairs.receiveShadow = steps.receiveShadow = true;
-  group.add(chairs, steps);
+  steps.receiveShadow = true;
+  group.add(steps);
   return group;
 }
 

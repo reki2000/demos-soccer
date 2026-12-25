@@ -2,6 +2,7 @@
 // boxes above it, upper decks along both touchlines and their roofs.
 import * as THREE from 'three';
 import { ringPath, linePath, sweep, tierProfile } from './bowl.js';
+import { mergeStill } from './merge-still.js';
 
 export const BOWL = { hx: 61, hz: 43, r: 10 };
 export const LOWER = { rows: 14, depth: .9, rise: .55, base: 1.2, spacing: .74, block: 15, near: 4 };
@@ -27,11 +28,13 @@ export function createStandShell(textures = {}, colors = {}) {
   const group = new THREE.Group();
   group.name = 'スタンド';
   const map = textures.concrete ?? null;
-  const concrete = new THREE.MeshStandardMaterial({ color: colors.concrete ?? 0xa3a89f, map, roughness: .95, side: THREE.DoubleSide });
-  const riser = new THREE.MeshStandardMaterial({ color: 0x5d645e, map, roughness: .95, side: THREE.DoubleSide });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x41586a, emissive: 0x2a2114, roughness: .25, metalness: .2, side: THREE.DoubleSide });
-  const cladding = new THREE.MeshStandardMaterial({ color: colors.facade ?? 0xd6dad4, map: textures.roof ?? null, emissive: 0x20211f, roughness: .6, metalness: .25, side: THREE.DoubleSide });
-  const steel = new THREE.MeshStandardMaterial({ color: 0x6b777b, roughness: .5, metalness: .5 });
+  // Matt all over: from the pitch no highlight would show, and the stands fill
+  // a good part of the picture. Metal is a darker tone of its colour.
+  const concrete = new THREE.MeshLambertMaterial({ color: colors.concrete ?? 0xa3a89f, map, side: THREE.DoubleSide });
+  const riser = new THREE.MeshLambertMaterial({ color: 0x5d645e, map, side: THREE.DoubleSide });
+  const glass = new THREE.MeshLambertMaterial({ color: 0x41586a, emissive: 0x2a2114, side: THREE.DoubleSide });
+  const cladding = new THREE.MeshLambertMaterial({ color: colors.facade ?? 0xd6dad4, map: textures.roof ?? null, emissive: 0x20211f, side: THREE.DoubleSide });
+  const steel = new THREE.MeshLambertMaterial({ color: 0x4c5558 });
   const add = (geometry, material) => {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = mesh.receiveShadow = true;
@@ -101,5 +104,5 @@ export function createStandShell(textures = {}, colors = {}) {
     const lamp = new THREE.MeshBasicMaterial({ color: 0xfff6df });
     place(new THREE.BoxGeometry(1.5, .3, .4), lamp, lamps, (o, x) => { o.position.set(x, ROOF + .85, side * (DECK.hz + DECK_BACK - 16.1)); });
   }
-  return group;
+  return mergeStill(group);
 }

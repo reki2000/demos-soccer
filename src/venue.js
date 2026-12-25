@@ -1,9 +1,11 @@
 // Dressing of the football ground: boards, screens, seats and supporters.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lcg } from './seeded.js';
 import { ringPath, linePath, createSeating, spectators } from './bowl.js';
 import { BOWL, DECK, UPPER, BACK, CROWN, tiers } from './stand-shell.js';
 import { adPanels, adRibbon, SPONSORS } from './adverts.js';
+import { mergeStill } from './merge-still.js';
 import { createCrowd, createFlags } from './crowd.js';
 
 const inEnd = seat => Math.abs(seat.nx) > .7;
@@ -20,7 +22,7 @@ export function stadiumSeats(random) {
 }
 
 export function createSupporters(colors) {
-  const people = stadiumSeats(lcg(1931)), crowd = createCrowd(colors, people);
+  const people = stadiumSeats(lcg(1931)), crowd = createCrowd(colors, people, undefined, { eased: true });
   const random = lcg(88), ends = people.filter(p => p.fan > .8 && Math.abs(p.z) < 38);
   const flags = createFlags(colors, Array.from({ length: 46 }, () => ends[Math.floor(random() * ends.length)]));
   crowd.group.add(flags.group);
@@ -37,14 +39,16 @@ export function createBoards(adverts) {
   const group = new THREE.Group();
   group.name = '広告看板';
   const casing = new THREE.MeshLambertMaterial({ color: 0x15191c });
+  const spots = new Map();
   const led = (from, to, shift, h = 1) => {
-    const face = adverts.led(adPanels([{ from, to, bottom: .1, top: .1 + h }]), { shift });
+    if (!spots.has(shift)) spots.set(shift, []);
+    spots.get(shift).push({ from, to, bottom: .1, top: .1 + h });
     const back = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(to[0] - from[0], to[1] - from[1]) + .1, h + .12, .22), casing);
     const angle = Math.atan2(-(to[1] - from[1]), to[0] - from[0]);
     back.position.set((from[0] + to[0]) / 2 - Math.sin(angle) * .13, .06 + h / 2, (from[1] + to[1]) / 2 - Math.cos(angle) * .13);
     back.rotation.y = angle;
     back.castShadow = true;
-    group.add(face, back);
+    group.add(back);
   };
   // Boards read left to right from the pitch.
   led([-52, -38], [52, -38], 0);
@@ -57,6 +61,8 @@ export function createBoards(adverts) {
       led(from, to, 1, .9);
     }
   }
+  // Boards playing the same spot are one mesh.
+  for (const [shift, panels] of spots) group.add(adverts.led(adPanels(panels), { shift }));
   // Printed panels along the wall in front of the first row.
   const wall = [];
   for (const side of [-1, 1]) {
@@ -72,38 +78,43 @@ export function createBoards(adverts) {
   group.add(adverts.printed(adPanels(wall)));
   // LED ribbons: above the hospitality boxes and along the upper decks.
   group.add(adverts.led(adRibbon(ringPath(BOWL), BACK - .1, 12.5, 13.9), { shift: 2, brightness: .7, every: 13 }));
-  for (const side of [-1, 1]) {
-    group.add(adverts.led(adRibbon(linePath(DECK, side), UPPER.offset - .06, 15, 16.3), { shift: 6, brightness: .7, every: 11 }));
-  }
-  return group;
+  const decks = [-1, 1].map(side => adRibbon(linePath(DECK, side), UPPER.offset - .06, 15, 16.3));
+  group.add(adverts.led(mergeGeometries(decks), { shift: 6, brightness: .7, every: 11 }));
+  decks.forEach(g => g.dispose());
+  return mergeStill(group);
 }
 
 // A video board stands on the parapet behind each goal.
 export function createScreens(screen) {
-  const group = new THREE.Group();
+  const group = new THREE.Group(), frames = new THREE.Group();
   const frame = new THREE.MeshStandardMaterial({ color: 0x23292e, roughness: .6 });
   for (const side of [-1, 1]) {
     const board = new THREE.Group();
     board.position.set(side * (BOWL.hx + BACK + .9), CROWN + 6.4, 0);
     board.rotation.y = -side * Math.PI / 2;
     const face = screen.panel(19, 9.5);
-    face.position.z = .32;
-    board.add(face, new THREE.Mesh(new THREE.BoxGeometry(20, 10.4, .6), frame));
+    // Apart from the frames: its new pictures are only loaded while in view.
+    face.position.set(board.position.x - side * .32, board.position.y, 0);
+    face.rotation.y = board.rotation.y;
+    face.castShadow = true;
+    group.add(face);
+    board.add(new THREE.Mesh(new THREE.BoxGeometry(20, 10.4, .6), frame));
     for (const x of [-7, 7]) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(.6, 3, .6), frame);
       leg.position.set(x, -6.2, -.1);
       board.add(leg);
     }
     board.traverse(o => { o.castShadow = o.isMesh; });
-    group.add(board);
+    frames.add(board);
   }
-  return group;
+  return group.add(mergeStill(frames));
 }
 
 // Floodlight masts rise outside the four open corners.
 export function createMasts() {
   const group = new THREE.Group(), steel = new THREE.MeshStandardMaterial({ color: 0x8b979a, roughness: .5, metalness: .4 });
-  const lamp = new THREE.MeshBasicMaterial({ color: 0xf4f6ee });
+  const lamps = new THREE.InstancedMesh(new THREE.CylinderGeometry(.42, .42, .2, 10).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xf4f6ee }), 4 * 28);
+  let lit = 0;
   for (const x of [-1, 1]) for (const z of [-1, 1]) {
     const mast = new THREE.Group();
     mast.position.set(x * 75, 0, z * 58);
@@ -113,11 +124,11 @@ export function createMasts() {
     const head = new THREE.Mesh(new THREE.BoxGeometry(8.4, 5, .4), steel);
     head.position.y = 40.5;
     head.rotation.x = .3;
-    const lamps = new THREE.InstancedMesh(new THREE.CylinderGeometry(.42, .42, .2, 10).rotateX(Math.PI / 2), lamp, 28);
-    for (let i = 0; i < 28; i++) lamps.setMatrixAt(i, new THREE.Matrix4().makeTranslation((i % 7 - 3) * 1.15, (Math.floor(i / 7) - 1.5) * 1.15, .28));
-    head.add(lamps);
     mast.add(pole, head);
     group.add(mast);
+    mast.updateMatrixWorld(true);
+    for (let i = 0; i < 28; i++) lamps.setMatrixAt(lit++, new THREE.Matrix4().makeTranslation((i % 7 - 3) * 1.15, (Math.floor(i / 7) - 1.5) * 1.15, .28).premultiply(head.matrixWorld));
   }
+  mergeStill(group).add(lamps);
   return group;
 }

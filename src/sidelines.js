@@ -60,7 +60,11 @@ export function createSidelines(teams) {
       box(flag, .145, .125, .012, mat(0xf47b2b), .222, -.233, 0);
       fuseStill(flag);
       flag.position.set(0, -.52, .02);
-      person.model.arms[1].elbow.add(flag);
+      const { elbow } = person.model.arms[1];
+      elbow.add(flag);
+      const cloth = (w, h, x, y, z, color) => [elbow, new THREE.BoxGeometry(w, h, .012).translate(x, y - .52, z + .02), color];
+      person.model.extra = [cloth(.03, .6, 0, 0, 0, 0x1c2929), cloth(.29, .25, .15, -.17, 0, 0xffcf32),
+        cloth(.147, .127, .077, -.11, 0, 0xf47b2b), cloth(.147, .127, .222, -.233, 0, 0xf47b2b)];
     }
   }
   for (let team = 0; team < 2; team++) {
@@ -92,6 +96,7 @@ export function createSidelines(teams) {
       bib.scale.z = .66;
       bib.position.y = .29;
       reserve.model.torso.add(bib);
+      reserve.model.extra = [[reserve.model.torso, new THREE.CylinderGeometry(.24, .171, .37, 6, 1, true).scale(1, 1, .66).translate(0, .29, 0), bib.material.color]];
     }
     const coach = createActor(70 + team, team, { id: 'coach', shirt: 0x23333e, shorts: 0x23333e }, 'coach');
     coach.state.x = centre;

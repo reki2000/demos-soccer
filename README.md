@@ -83,6 +83,8 @@ npm test         # 試合ロジックとアニメーションの検証
 
 動作の構成：`athletic-motion.js`（跳躍・転倒・動作時計）と `ball-motion.js`（ボール軌道）→ `athlete-pose.js`（合成・両手IK）。プレーの追加分は `plays.js`、カメラは `director.js`、リプレイは `highlights.js`。`src/pose-kit.js`・`src/emotes.js`・`src/motion-clips.js` をサッカー版と共有。
 
-描画負荷：人物の部品は `src/fuse.js` で1人あたり数回の描画にまとめる。遅い端末では `easeResolution`（`src/scene-kit.js`）が解像度を自動で下げる。
+描画負荷（サッカー）：影の地図は動かないものだけで、会場か天候が変わったときに一度描く。人物とボールの影は、低ポリの体を日差しの向きに芝へ押しつぶして描く（`src/far-people.js`）。画面で小さい人物も同じ体を使い、全員を1回で描く。観客は区画ごとに、近さに応じて4段階の形を使い分ける（`crowd.js` の `easeCrowd`）。動かない背景は材質ごとに1つにまとめる（`src/merge-still.js`）。
+
+描画負荷（共通）：人物の部品は `src/fuse.js` で1人あたり数回の描画にまとめる。遅い端末では `easeResolution`（`src/scene-kit.js`）が解像度を自動で下げる。
 
 GPUの表示と切り替え：再生バーの右端に、描画に使っているGPUの名前を出す（`src/gpu.js`）。ブラウザはGPUの一覧を渡さないので、「高性能」と「省電力」の両方を試し、違うGPUが返るときだけ選べる。
