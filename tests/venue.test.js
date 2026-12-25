@@ -21,7 +21,8 @@ function readsFrom(geometry, quad, viewer) {
 test('LED boards roll through every sponsor and hold a goal message', () => {
   const adverts = new Adverts();
   createBoards(adverts);
-  assert.ok(adverts.boards.length >= 8);
+  // Boards that play the same spot are one mesh.
+  assert.ok(adverts.boards.length >= 6);
   const board = adverts.boards[0], seen = new Set();
   for (let i = 0; i < 60 * SPONSORS.length * 9; i++) { adverts.update(1 / 30); seen.add(board.row); }
   for (let row = 0; row < SPONSORS.length * 2; row++) assert.ok(seen.has(row), 'row ' + row);
@@ -32,7 +33,7 @@ test('LED boards roll through every sponsor and hold a goal message', () => {
 test('advert text reads the right way round from the field of play', () => {
   const group = createBoards(new Adverts()), viewer = new Vector3(0, 1.5, 0);
   for (const mesh of group.children) {
-    if (!mesh.geometry.attributes.uv || mesh.geometry.type === 'BoxGeometry') continue;
+    if (mesh.material.color.getHex() === 0x15191c) continue; // the casings behind them
     const quads = mesh.geometry.attributes.position.count / 4;
     for (let q = 0; q < quads; q++) assert.ok(readsFrom(mesh.geometry, q, viewer));
   }

@@ -116,7 +116,10 @@ export function createPlayer(p, team) {
   }
   const heightScale = profile.height / 195.5;
   g.scale.setScalar(heightScale);
-  return { g, pelvis, torso, head, legs, arms, heightScale, legScale, profile, keeper };
+  // Colours by themselves, for the plain body seen from far away.
+  const look = { shirt: body.color, sleeve: kit.color, shorts: shorts.color, skin: skin.color, sock: sock.color, boots: leather.color,
+    hair: profile.hairColor, gloves: glove?.color, trousers: !!trousers, pattern };
+  return { g, pelvis, torso, head, legs, arms, heightScale, legScale, profile, keeper, look };
 }
 
 export const disposePlayer = model => disposeObject(model.g, true);

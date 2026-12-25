@@ -21,8 +21,8 @@ export function savePower(power) {
   try { localStorage.setItem(POWER_KEY, power); } catch { /* lasts until the page closes */ }
 }
 
-function makeRenderer(power) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: power });
+function makeRenderer(power, stencil) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: power, stencil });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
@@ -34,9 +34,11 @@ function makeRenderer(power) {
 // made on, so the renderer is replaced; three.js uploads everything again.
 // Throws, with the old picture still running, when no new context can be had.
 export function swapRenderer(view, power) {
-  const old = view.renderer, next = makeRenderer(power);
+  const old = view.renderer, next = makeRenderer(power, view.stencil);
   next.setPixelRatio(view.load?.full ?? old.getPixelRatio());
   next.toneMappingExposure = old.toneMappingExposure;
+  next.shadowMap.autoUpdate = old.shadowMap.autoUpdate;
+  next.shadowMap.needsUpdate = true;
   view.renderer = next;
   view.power = power;
   view.load = null; // how fast the new one is remains to be seen
@@ -54,7 +56,7 @@ export function initView(view, container, o) {
   view.scene = new THREE.Scene();
   view.scene.background = new THREE.Color(o.sky);
   view.scene.fog = new THREE.Fog(o.sky, o.fog[0], o.fog[1]);
-  const renderer = view.renderer = makeRenderer(view.power = savedPower());
+  const renderer = view.renderer = makeRenderer(view.power = savedPower(), view.stencil = !!o.stencil);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, o.pixelRatio));
   renderer.toneMappingExposure = o.exposure;
   container.appendChild(renderer.domElement);
@@ -144,8 +146,12 @@ export function easeResolution(view, dt) {
   const load = view.load ??= { times: [], full: view.renderer.getPixelRatio(), before: 0, done: false };
   if (load.done || !(dt > 0)) return;
   load.times.push(dt);
-  if (load.times.length < WHILE) return;
-  const typical = load.times.sort((a, b) => a - b)[WHILE >> 1], ratio = view.renderer.getPixelRatio();
+  load.time = (load.time ?? 0) + dt;
+  // A dozen frames tell enough where each of them takes ages.
+  const count = load.times.length;
+  if (count < WHILE && !(count >= 12 && load.time > 1.5)) return;
+  load.time = 0;
+  const typical = load.times.sort((a, b) => a - b)[count >> 1], ratio = view.renderer.getPixelRatio();
   load.times = [];
   if (load.before && typical > load.before * .93) {
     load.done = true;

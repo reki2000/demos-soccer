@@ -72,6 +72,31 @@ function bodyGeometry(near) {
   return geometry;
 }
 
+// Across the ground a person is a few pixels: a prism for the body, two
+// cones for the head, single faces for the limbs.
+// From high above, not even those.
+function speckGeometry(limbs = true) {
+  const cone = (top, bottom, height) => new THREE.CylinderGeometry(top, bottom, height, 3, 1, true);
+  const arm = side => new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(
+    [-.05, 0, 0, .05, 0, 0, side * .09, -.46, 0].map((v, i) => v + [side * .205, SHOULDER, -.08][i % 3]), 3));
+  const parts = [
+    part(cone(.10, .20, .50).scale(1.15, 1, .72).translate(0, .73, -.08), SHIRT),
+    part(cone(.125, .05, .19).translate(0, 1.075, -.05), SKIN),
+    part(cone(.02, .13, .13).translate(0, 1.225, -.06), HAIR),
+    part(new THREE.PlaneGeometry(.3, .42).rotateX(-Math.PI / 2).translate(0, HIP + .05, .1), LEGS, { stand: thigh }),
+  ];
+  if (limbs) parts.push(part(new THREE.PlaneGeometry(.28, .45).translate(0, .25, .31), LEGS, { stand: shin }));
+  else parts.splice(1, 1);
+  if (limbs) for (const side of [-1, 1]) {
+    const flat = arm(side);
+    flat.computeVertexNormals();
+    parts.push(part(flat, SHIRT, { pivot: [side * .205, SHOULDER, -.08] }));
+  }
+  const loose = mergeGeometries(parts), geometry = mergeVertices(loose);
+  for (const piece of [...parts, loose]) piece.dispose();
+  return geometry;
+}
+
 const DECLARE = `
 attribute vec3 lift; attribute vec4 limb;
 attribute vec3 skinTone; attribute vec3 hairTone; attribute vec3 legTone; attribute vec4 mood;
@@ -143,8 +168,9 @@ const SKINS = [0xf1cbb0, 0xe2b88d, 0xd2a07a, 0xb98259, 0x8f5f3f, 0x5f3e2b];
 const HAIRS = [0x17181a, 0x252220, 0x3a2a20, 0x614430, 0xa78653, 0x8d8f8f, 0xc9c6bf];
 
 // `people` lists {x, y, z, facing, block, fan, far, light}: y is the tread
-// under the feet, block 0/1 the supported team, fan 0..1 how partisan.
-export function createCrowd(colors, people, seed = 1931) {
+// under the feet, block 0/1 the supported team, fan 0..1 how partisan. With
+// `eased` the shapes are left to easeCrowd, and `far` does not matter.
+export function createCrowd(colors, people, seed = 1931, { eased = false } = {}) {
   const random = lcg(seed), pick = list => list[Math.floor(random() * list.length)];
   const group = new THREE.Group();
   group.name = '観客';
@@ -157,26 +183,31 @@ export function createCrowd(colors, people, seed = 1931) {
   // Sectors around the bowl keep off-screen supporters out of the frame.
   const sectors = new Map();
   for (const person of people) {
-    const angle = Math.floor((Math.atan2(person.z, person.x) / Math.PI + 1) * 6);
-    const key = `${angle}|${person.far ? 1 : 0}`;
+    const angle = Math.floor((Math.atan2(person.z, person.x) / Math.PI + 1) * (eased ? 11 : 6));
+    const key = `${angle}|${person.far && !eased ? 1 : 0}`;
     if (!sectors.has(key)) sectors.set(key, []);
     sectors.get(key).push(person);
   }
-  const shapes = [bodyGeometry(true), bodyGeometry(false)];
+  const shapes = [bodyGeometry(true), bodyGeometry(false), speckGeometry(), speckGeometry(false)];
   const object = new THREE.Object3D(), color = new THREE.Color();
   const meshes = [];
   for (const [key, members] of sectors) {
-    const base = shapes[Number(key.at(-1))], count = members.length;
-    const geometry = new THREE.BufferGeometry();
-    for (const name of ['position', 'normal', 'lift', 'limb']) geometry.setAttribute(name, base.attributes[name]);
-    geometry.setIndex(base.index);
+    const finest = Number(key.at(-1)), count = members.length;
+    // The same people in every shape; `levels` runs from fine to coarse.
+    const levels = shapes.slice(finest).map(base => {
+      const geometry = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'lift', 'limb']) geometry.setAttribute(name, base.attributes[name]);
+      return geometry.setIndex(base.index);
+    });
+    const [geometry] = levels;
+    const share = (name, attribute) => levels.forEach(level => level.setAttribute(name, attribute));
     const tones = ['skinTone', 'hairTone', 'legTone'].map(name => {
       const attribute = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
-      geometry.setAttribute(name, attribute);
+      share(name, attribute);
       return attribute;
     });
     const mood = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4);
-    geometry.setAttribute('mood', mood);
+    share('mood', mood);
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     members.forEach((p, i) => {
       const fan = p.fan ?? .4, supporter = random() < fan;
@@ -198,10 +229,26 @@ export function createCrowd(colors, people, seed = 1931) {
     mesh.computeBoundingSphere();
     mesh.boundingSphere.radius += 1;
     mesh.receiveShadow = true;
+    // Where these people are, for judging how close the nearest one is.
+    mesh.userData = { finest, levels, spots: members.filter((_, i) => i % 9 === 0) };
     group.add(mesh);
     meshes.push(mesh);
   }
   return { group, meshes, uniforms, count: people.length, score: null, cheer: [0, 0] };
+}
+
+// Shapes for each sector by how large its nearest people are in the picture.
+// `reach` lists the distances, seen through a 90° lens, up to which each of
+// the finer shapes is used.
+export function easeCrowd(crowd, camera, reach = [4.5, 8, 48]) {
+  const { x, y, z } = camera.position, lens = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  for (const mesh of crowd.meshes) {
+    const { finest, levels, spots } = mesh.userData;
+    let nearest = Infinity;
+    for (const s of spots) nearest = Math.min(nearest, (s.x - x) ** 2 + (s.y - y) ** 2 + (s.z - z) ** 2);
+    const size = Math.sqrt(nearest) * lens;
+    mesh.geometry = levels[Math.max(0, reach.filter(r => size >= r).length - finest)];
+  }
 }
 
 const WAVE_EVERY = 48, WAVE_FIRST = 20, WAVE_TIME = 13;
