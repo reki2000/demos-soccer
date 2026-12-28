@@ -1,4 +1,4 @@
-// Calls for offside, cards, penalties and the video review. They are kept
+// Calls for offside, cards, penalties, the video review and one-twos. They are kept
 // apart from COMMENTARY_BANK, whose size and shape are fixed.
 const scripts = {
   offside: ['旗が上がりました、オフサイドです。|{player}、わずかに飛び出していました。オフサイド。|{team}のボールです。ラインの裏は、オフサイドの判定。',
@@ -11,6 +11,8 @@ const scripts = {
     'キーパーとの一対一になります。|スタジアムの視線が一点に集まります。'],
   varCheck: ['ここで得点の確認が入ります。ビデオ判定です。|主審が耳に手を当てています。オフサイドの確認です。|VARのチェックが入りました。',
     '判定を待ちましょう。|得点は認められるでしょうか。'],
+  oneTwo: ['ワンツー！ {receiver}が抜け出した！|壁パスで一人かわしました、{receiver}！|出して、もらって、{receiver}が前へ！',
+    '相手が食いついた裏を使いました。|息の合った連係です、{team}。'],
   noGoal: ['ノーゴール！ オフサイドで得点は取り消しです。|取り消されました！ その前にオフサイドがありました。|ゴールは認められません、オフサイドです。',
     'スコアは{score}に戻ります。|{opponent}にとっては命拾いとなりました。'],
 };
