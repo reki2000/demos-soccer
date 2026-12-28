@@ -178,5 +178,19 @@ export function setPlayButton(playing) {
   $('play').title = text + '（Space）';
 }
 
+// Prepares a small map for drawing in its own `width` x `height` units, with as
+// many pixels as it covers on the display, so it stays sharp at any size.
+export function sharpContext(canvas, width, height) {
+  const shown = canvas.getBoundingClientRect().width * (canvas.clientWidth / canvas.offsetWidth || 0);
+  const pixels = Math.round(shown * (window.devicePixelRatio || 1)) || canvas.width;
+  if (canvas.width !== pixels) {
+    canvas.width = pixels;
+    canvas.height = Math.round(pixels * height / width);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+  return ctx;
+}
+
 // Whole seconds as mm:ss.
 export const formatClock = seconds => String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');

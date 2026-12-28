@@ -1,4 +1,4 @@
-import {setupViewControls,bindToggle,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,formatClock} from '../src/view-controls.js';
+import {setupViewControls,bindToggle,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,sharpContext,formatClock} from '../src/view-controls.js';
 import { BasketballMatch, SQUADS, COURT, playerDisplayName } from './simulation.js';
 import { ArenaScene } from './scene.js';
 import { mountGpuPicker } from '../src/gpu.js';
@@ -212,10 +212,9 @@ function updateUI() {
   }
   if (match.ended && !highlights.running) $('live-label').textContent = 'FINAL SCORE';
 }
-const map = $('minimap');
-const ctx = map.getContext('2d');
 function drawMap() {
-  ctx.clearRect(0,0,map.width,map.height);
+  const ctx = sharpContext($('minimap'),232,132);
+  ctx.clearRect(0,0,232,132);
   ctx.strokeStyle = 'rgba(255,239,210,.5)';
   ctx.lineWidth = 1;
   ctx.strokeRect(12,10,208,112);
