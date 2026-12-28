@@ -75,8 +75,19 @@ export function bindPlayback(toggle, restart) {
   });
 }
 
-// Expands the 3D viewport to the whole screen. Browsers without element
-// fullscreen (iPhone) get the viewport stretched over the page instead.
+// Windows larger than full HD get proportionally larger controls, so they
+// cover the same share of the picture as at 1920x1080.
+export const uiScale = (width, height) => Math.max(1, Math.min(width / 1920, height / 1080));
+
+function scaleControls() {
+  const apply = () => document.documentElement.style.setProperty('--ui-scale', uiScale(window.innerWidth, window.innerHeight));
+  window.addEventListener('resize', apply);
+  apply();
+}
+
+// The 3D viewport starts out filling the browser window; the button shrinks it
+// into the page, and from there expands it to the whole screen. Browsers
+// without element fullscreen (iPhone) fill the window again instead.
 export function bindFullscreen() {
   const viewport = $('viewport');
   const show = expanded => {
@@ -93,6 +104,8 @@ export function bindFullscreen() {
       show(true);
     }
   });
+  show(true);
+  scaleControls();
   document.addEventListener('fullscreenchange', () => show(document.fullscreenElement === viewport));
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !event.defaultPrevented && !document.fullscreenElement) show(false);
