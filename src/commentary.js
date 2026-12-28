@@ -12,7 +12,7 @@ const EVENT_CATEGORIES = {
   SAVED: ['save', 75], BLOCKED: ['block', 70], 'GOAL KICK': ['goalKick', 80],
   'CORNER KICK': ['corner', 80], 'THROW IN': ['throwIn', 80], FOUL: ['foul', 85],
   'HALF TIME': ['halftime', 90], 'SECOND HALF': ['secondHalf', 90], 'FULL TIME': ['fulltime', 100],
-  HEADER: ['headerPass', 60], 'CHEST CONTROL': ['chest', 40], 'HEAVY TOUCH': ['heavyTouch', 60],
+  HEADER: ['headerPass', 60], 'CHEST CONTROL': ['chest', 40], 'HEAVY TOUCH': ['heavyTouch', 60], 'ONE TWO': ['oneTwo', 62],
   OFFSIDE: ['offside', 85], 'YELLOW CARD': ['yellowCard', 86], 'RED CARD': ['redCard', 95], PENALTY: ['penalty', 95],
   'VAR CHECK': ['varCheck', 96], 'NO GOAL': ['noGoal', 100],
 };

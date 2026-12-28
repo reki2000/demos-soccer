@@ -5,6 +5,7 @@ import { isDown, flightPoint, descentPoint, leapLead, startLeap, updateLeap, sta
 import { strideFrequency,strideTempo } from './gait.js';
 import { GOAL_LINE, SPOT, inBox, freeKickPlan, waitingSpots } from './set-play.js';
 import { offsideLine, isOffside, cardFor, book } from './rules.js';
+import { assignMarks, considerCharge, openMate, shortPass, laneWidth, startOneTwo, updateCombo, returnPass } from './combination.js';
 
 function receivingAngle(vx, vz, direction, opening) {
   const source=Math.atan2(-vx,-vz), exit=Math.atan2(direction,0);
@@ -98,6 +99,9 @@ export class Match {
       feintCooldown: this.random() * 3, yellow: 0, sentOff: false, gone: false,
     }));
     this.onPitch = [...this.players];
+    this.marks = new Map(); // defender id -> id of his man
+    this.markIn = 0;
+    this.chargeIn = 2;
     this.kickoff(0);
   }
 
@@ -209,6 +213,7 @@ export class Match {
   dropPlay() {
     this.owner = this.flight = this.loose = this.duel = this.control = this.kicking = null;
     this.setPiece = this.dribble = this.feint = this.strike = this.passing = null;
+    this.charge = this.combo = null;
   }
 
   // The whistle: play is dead, but bodies keep their momentum, land their
@@ -338,7 +343,12 @@ export class Match {
       // The receiver either attacks a lofted ball in the air or lets it drop to the chest.
       settle: peak > 2.5 && this.random() < .5,
     };
-    if (plan) Object.assign(this.flight, { peak: plan.peak, lofted: plan.peak > 2.5, duration: length / plan.speed, settle: false, cross: !!plan.cross });
+    if (plan) Object.assign(this.flight, { peak: plan.peak, lofted: plan.peak > 2.5, duration: length / plan.speed, settle: false, cross: !!plan.cross, quick: !!plan.quick });
+    if (plan?.oneTwo) startOneTwo(this, p, target);
+    else if (this.combo?.wall === p.id && target?.id === this.combo.runner && plan?.quick) {
+      this.combo.phase = 'back';
+      this.onEvent('ONE TWO', 'ワンツーで抜け出す');
+    }
     // Judged when the ball is played; it only counts once they touch it.
     this.offside = !shot && isOffside(this, target) && target.x * dir > this.ball.x * dir
       ? { player: target.id, team: p.team, spot: { x: target.x, z: target.z }, missed: 1 - this.random() < .22 } : null;
@@ -400,6 +410,8 @@ export class Match {
     }
     const controlling = this.owner?.team ?? this.flight?.from ?? this.lastTouch;
     if (!this.loose) this.possession[controlling] += dt;
+    considerCharge(this, dt);
+    updateCombo(this, dt);
     this.movePlayers(dt, controlling);
     if (this.control) this.updateControl(dt);
     else if (this.duel) this.updateDuel(dt);
@@ -924,6 +936,13 @@ export class Match {
       const spot = f.lofted && !f.header ? descentPoint(f, f.settle ? 1.35 : 2.2) : { x: f.tx, z: f.tz };
       return { x: spot.x, z: spot.z, role: 'receive' };
     }
+    if (this.combo?.runner === p.id && this.combo.phase === 'out') return { ...this.combo.spot, role: 'burst' };
+    if (this.charge?.player === p.id) {
+      // Beaten by the pass, he overruns the spot before he can turn.
+      return this.charge.late === null ? { x: ball.x, z: ball.z, role: 'charge' }
+        : { x: p.x + p.vx * .3, z: p.z + p.vz * .3, role: 'charge' };
+    }
+    if (this.charge?.left === p.id && this.charge.late === null && this.owner) return this.showFor(p, this.owner);
     if (p.slot === 0) {
       return { x: -49 * dir, z: clamp(ball.z * .25, -5, 5), role: 'keeper' };
     }
@@ -961,24 +980,25 @@ export class Match {
       const [out, z] = p.slot >= 8 ? (Math.abs(f[1]) < 6 ? [6.5, 1.8] : far ? [6, -5] : [9.5, 3]) : p.slot === 6 ? [12, -1] : [15, far ? -6 : 7];
       return { x: (GOAL_LINE - out) * dir, z: z * side + Math.sin(this.time / 40 + p.id * 2) * 1.2, role: 'box' };
     }
-    if (attacking && rank >= 0 && rank < 2) {
-      const side = p.z < ball.z ? -1 : 1;
-      return {
-        x: ball.x - dir * (s.tactic === 'counter' ? -7 : 5 + p.personality * 4),
-        z: ball.z + side * (7 + p.personality * 5), role: 'support',
-      };
+    // Three men stay within a short pass: one behind the ball, one level on
+    // the other side and one between the lines.
+    if (attacking && rank >= 0 && rank < (p.slot > 4 ? 3 : 2)) {
+      const first = nearest[p.team][0], open = first.z < ball.z ? -1 : 1;
+      const [ahead, wide] = [[-4 - p.personality * 3, open * (6 + p.personality * 3)],
+        [1 + p.personality * 4, -open * (7 + p.personality * 4)], [9 + p.personality * 3, open * (3 + p.personality * 4)]][rank];
+      return { x: ball.x + dir * (ahead + (s.tactic === 'counter' ? 4 : 0)), z: clamp(ball.z + wide, -30, 30), role: 'support' };
     }
     // Defenders hold their line; midfielders and forwards advance by different amounts.
-    const depth = clamp(ball.x * dir + 18, -8, 40);
-    const push = p.slot <= 4 ? depth * .2 : p.slot <= 7 ? depth * .48 : depth * .7;
-    let x = (f[0] + push + (attacking ? 3 : -3)) * dir;
-    let z = f[1] * dir;
+    let { x, z } = this.zone(p, attacking);
     let role = 'hold';
     if (!attacking && p.slot <= 8) {
-      const threat = byDistance(this.onPitch.filter(q => q.team !== p.team && q.slot !== 0), { x, z })[0];
-      if (distance(threat, { x, z }) < 18 && threat.x * dir < 22) {
-        x = threat.x - dir * (3 + p.personality * 2);
-        z = threat.z + (z - threat.z) * .25;
+      const man = this.players[this.marks.get(p.id)];
+      if (man && !man.sentOff) {
+        // Goal side of his man, within touching distance once the ball is near.
+        const gx = -GOAL_LINE * dir - man.x, gz = -man.z, far = Math.hypot(gx, gz) || 1;
+        const off = Math.min(far, distance(man, ball) < 20 ? 1.6 + p.personality * 1.2 : 3 + p.personality * 2);
+        x = man.x + (man.vx || 0) * .3 + gx / far * off;
+        z = man.z + (man.vz || 0) * .3 + gz / far * off;
         role = 'mark';
       }
     } else if (attacking && p.slot >= 8 && p.personality > .3) {
@@ -994,9 +1014,37 @@ export class Match {
     return { x, z, role };
   }
 
+  // A player's place in the formation, sliding up and down with the ball.
+  zone(p, attacking) {
+    const dir = this.direction(p.team), f = formations[this.settings[p.team].formation][p.slot];
+    const depth = clamp(this.ball.x * dir + 18, -8, 40);
+    const push = p.slot <= 4 ? depth * .2 : p.slot <= 7 ? depth * .48 : depth * .7;
+    return { x: (f[0] + push + (attacking ? 3 : -3)) * dir, z: f[1] * dir };
+  }
+
+  // Left alone by his marker, he steps out of the charger's shadow to be found.
+  showFor(p, carrier) {
+    const d = this.players[this.charge.player], dir = this.direction(p.team);
+    const dx = p.x - carrier.x, dz = p.z - carrier.z, far = Math.hypot(dx, dz) || 1;
+    const side = Math.sign((d.x - carrier.x) * dz - (d.z - carrier.z) * dx) || 1;
+    return { x: p.x - dz / far * side * 5 + dir, z: clamp(p.z + dx / far * side * 5, -30, 30), role: 'show' };
+  }
+
+  updateMarks(dt, controlling, nearest) {
+    this.markIn -= dt;
+    // While somebody has left his man, nobody else has noticed yet.
+    if (this.charge || this.markIn > 0 && this.marksOf === 1 - controlling) return;
+    const defending = this.marksOf = 1 - controlling;
+    this.markIn = .4;
+    const presser = nearest[defending][0];
+    assignMarks(this, defending, this.onPitch.filter(p => p.team === defending && p.slot > 0 && p.slot <= 8 && p !== presser)
+      .map(p => [p.id, this.zone(p, false)]));
+  }
+
   movePlayers(dt, controlling) {
     const nearest = [0, 1].map(team => byDistance(this.onPitch
       .filter(p => p.team === team && p.slot !== 0 && p !== this.owner), this.ball));
+    this.updateMarks(dt, controlling, nearest);
     // Compute velocities from the same snapshot so array order gives no player an advantage.
     const velocities = this.onPitch.map(p => {
       p.decisionIn -= dt;
@@ -1028,10 +1076,13 @@ export class Match {
         if(threat && !p.dive)this.considerDive(p,f);
       }
       const immediate = (this.loose && p.intent?.role !== 'recover' && nearest[p.team].indexOf(p) < 2) || (this.flight?.target === p.id && p.intent?.role !== 'receive')
-        || (p === this.owner && p.intent?.role !== 'carry');
+        || (p === this.owner && p.intent?.role !== 'carry')
+        || (this.charge?.player === p.id && p.intent?.role !== 'charge');
       if (!p.intent || p.decisionIn <= 0 || immediate) {
         p.intent = this.chooseIntent(p, controlling, nearest);
-        p.decisionIn = p === this.owner ? .18 + this.random() * .2 : .4 + this.random() * 1.1;
+        const { role } = p.intent;
+        p.decisionIn = p === this.owner ? .18 + this.random() * .2 : role === 'charge' ? .04 : role === 'burst' || role === 'show' ? .12
+          : role === 'mark' ? .2 + this.random() * .4 : .4 + this.random() * 1.1;
       }
       // Only a loose-ball chase may step up to the lines, so a ball resting there stays reachable.
       const edge = p.intent.role === 'recover' ? 2 : 0;
@@ -1039,7 +1090,11 @@ export class Match {
       const dx = tx - p.x, dz = tz - p.z, dist = Math.hypot(dx, dz);
       const participating = this.duel && (this.duel.attacker === p.id || this.duel.defender === p.id);
       let speed = (p.slot === 0 ? 4 : p === this.owner ? this.dribblePace(p) : 5.2) * p.pace;
-      if (p.intent.role === 'hold' || p.intent.role === 'mark') speed *= dist > 12 ? .85 : dist > 4 ? .65 : .4;
+      const { role } = p.intent;
+      if (role === 'charge') speed = this.charge?.late == null ? 6.8 * p.pace : 3.5;
+      else if (role === 'burst' || role === 'receive' && this.flight?.quick && dist > 1.2) speed = 6.3 * p.pace;
+      else if (role === 'mark' && distance(p, this.ball) < 22) speed *= dist > 2 ? 1 : .6;
+      else if (role === 'hold' || role === 'mark') speed *= dist > 12 ? .85 : dist > 4 ? .65 : .4;
       // Long recovery runs and chases open up into a sprint.
       else if (p !== this.owner && p.slot !== 0 && (dist > 9 || p.intent.role === 'box')) speed *= 1.14;
       if (this.settings[p.team].tactic === 'press' && p.intent.role === 'press') speed += .6;
@@ -1335,9 +1390,15 @@ export class Match {
     this.updateDribble(p, dt);
     if (this.strike) {
       if (this.strike.player !== p.id) this.strike = null;
-      else if ((this.strike.time -= dt) <= 0) this.kick(this.strike.target, this.strike.shot, false, 18, this.strike.plan);
+      else if ((this.strike.time -= dt) <= 0) {
+        const { target, shot, plan } = this.strike;
+        // A short ball is weighted at the moment it is played.
+        const now = !plan?.quick ? plan : plan.back ? returnPass(this) ?? plan : { ...shortPass(this, target), oneTwo: plan.oneTwo };
+        this.kick(target, shot, false, 18, now);
+      }
       return;
     }
+    if (p.slot !== 0 && this.quickPlay(p, dt)) return;
     const defender = byDistance(this.onPitch.filter(q => q.team !== p.team && q.slot !== 0 && q.tackleCooldown <= 0 && distance(q, p) < 1.9), p)[0];
     if (p.slot !== 0 && defender && this.cooldown <= 0 && this.random() < dt * 3.5) {
       this.startDuel(defender);
@@ -1349,7 +1410,7 @@ export class Match {
         if ((this.passing.time -= dt) > 0) return;
         const { target } = this.passing;
         this.passing = null;
-        if (this.onPitch.includes(target)) { this.prepareKick(target); return; }
+        if (this.onPitch.includes(target)) { this.prepareKick(target, false, distance(p, target) < 18 ? shortPass(this, target) : null); return; }
       }
     }
     if (p.slot !== 0 && p.speed > 1.6 && p.feintCooldown <= 0 && !p.burst && this.cooldown < .5) {
@@ -1377,19 +1438,74 @@ export class Match {
       this.prepareKick(target, false, { x, z, peak: behind ? .8 : 4 + this.random() * 3, speed: behind ? 13 : 19 });
       return;
     }
+    // He keeps the ball to draw the charging marker a little closer.
+    if (this.charge?.at === p.id && this.charge.left !== null && this.charge.read && this.charge.late === null) return;
     const tactic = this.settings[p.team].tactic;
-    const rate = tactic === 'possession' ? 1.2 : tactic === 'counter' ? .38 : .65;
+    const rate = tactic === 'possession' ? 1.6 : tactic === 'counter' ? .5 : .95;
     if (this.random() >= dt * rate && Math.abs(p.z) <= 30 && goalDistance >= 4) return;
+    // Mostly the nearest free man; now and then a long ball changes the picture.
+    const long = this.random() < (tactic === 'possession' ? .07 : tactic === 'counter' ? .4 : .16);
     const candidates = this.onPitch
-      .filter(q => q.team === p.team && q !== p && q.slot !== 0 && distance(q, p) > 5 && distance(q, p) < 38
+      .filter(q => q.team === p.team && q !== p && q.slot !== 0 && distance(q, p) > 4 && distance(q, p) < 38
         && !(isOffside(this, q, .5) && this.random() < .6))
       .map(q => {
         const space = Math.min(...this.onPitch.filter(o => o.team !== p.team).map(o => distance(o, q)));
-        return { q, score: space * .7 + (q.x - p.x) * dir * .6 + this.random() * 9 };
+        const forward = (q.x - p.x) * dir;
+        return { q, score: long ? space * .7 + forward * .6 + this.random() * 9
+          : Math.min(space, 7) * .7 + Math.min(laneWidth(this, p.team, p, q), 3) * 2 + forward * .16 - Math.abs(distance(p, q) - 10) * .4 + this.random() * 5 };
       })
       .sort((a, b) => b.score - a.score);
     // A look at him first, a short one with an opponent close.
     if (candidates.length) this.passing = { player: p.id, target: candidates[0].q, time: pressed ? .16 : .34 };
+  }
+
+  // The answers to a defender who comes for the ball: the return ball of a
+  // one-two, or a quick pass past him. True once a pass is on its way.
+  quickPlay(p, dt) {
+    if (this.combo?.wall === p.id) {
+      const plan = returnPass(this);
+      if (plan) { this.prepareKick(this.players[this.combo.runner], false, { ...plan, back: true }); return true; }
+      return false;
+    }
+    const c = this.charge, dir = this.direction(p.team);
+    let mate = null;
+    if (c?.at === p.id && c.late === null) {
+      // Does he see it coming? If so he waits until the man is fully committed.
+      c.read ??= this.random() < .88;
+      if (c.read && c.left !== null) this.passing = null;
+      const gap = distance(this.players[c.player], p);
+      if (c.read && c.age > .15 && gap < 4.2) {
+        mate = openMate(this, p, { favour: c.left });
+        // The man left alone is worth waiting for, up to the last moment.
+        if (c.left !== null && mate?.id !== c.left && gap > 2.4) mate = null;
+      }
+    } else if (this.cooldown <= 0 && this.random() < dt * 1.1) {
+      // Somebody stands in the way: round him with a one-two.
+      const blocked = this.onPitch.some(q => q.team !== p.team && q.slot !== 0 && !isDown(q)
+        && distance(p, q) < 5.5 && (q.x - p.x) * dir > 1 && Math.abs(q.z - p.z) < 3.5);
+      if (blocked) mate = openMate(this, p, { reach: 12 });
+      if (mate && (mate.x - p.x) * dir < -2) mate = null;
+    }
+    if (!mate) return false;
+    const room = p.x * dir < 44 && distance(p, mate) < 14 && (mate.x - p.x) * dir > -4;
+    this.passing = null;
+    this.prepareKick(mate, false, { ...shortPass(this, mate), oneTwo: room && this.random() < (c ? .65 : 1) });
+    return true;
+  }
+
+  // Lays the ball off without stopping it. False if there is nothing on.
+  playFirstTime(p, f) {
+    let target = null, plan = null;
+    if (this.combo?.wall === p.id) { target = this.players[this.combo.runner]; plan = returnPass(this); }
+    else if (this.onPitch.some(q => q.team !== p.team && distance(p, q) < 3.2) && this.random() < .4) {
+      target = openMate(this, p, { reach: 13 });
+      if (target) plan = shortPass(this, target);
+    }
+    if (!plan || target.id === f.passer && this.combo?.wall !== p.id) return false;
+    if (Math.abs(angleDelta(Math.atan2(plan.x - p.x, plan.z - p.z), p.angle)) > 2.2) return false;
+    this.owner = p;
+    this.kick(target, false, false, 18, { ...plan, x: plan.x + (this.random() - .5) * .8, z: plan.z + (this.random() - .5) * .8 });
+    return true;
   }
 
   // Swing the leg back and strike on the next touch of the ball.
@@ -1707,6 +1823,10 @@ export class Match {
     const receiver = byDistance(this.onPitch.filter(p => !(f.shot && p.slot===0) && !isDown(p) && distance(p, this.ball) < 1.25), this.ball)[0];
     if (receiver) {
       if (!f.shot && receiver.team === f.from) this.passes[f.from]++;
+      if (f.quick && receiver.team === f.from && receiver.slot !== 0) {
+        if (this.judgeTouch(receiver)) return;
+        if (this.playFirstTime(receiver, f)) return;
+      }
       this.startControl(receiver, 'foot', f);
     } else {
       const duration = Math.max(f.duration, .1);
