@@ -1,4 +1,4 @@
-import {setupViewControls,bindChoice,bindToggle,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,formatClock} from './view-controls.js';
+import {setupViewControls,bindChoice,bindToggle,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,sharpContext,formatClock} from './view-controls.js';
 import {Highlights} from './highlights.js';
 import {Commentary} from './commentary.js';
 import {assignProfiles,playerPosition} from './roster.js';
@@ -96,7 +96,7 @@ function updatePlayerCard(){
   $('player-foot').textContent=profile.foot;
   $('player-speed').textContent=((player.speed||0)*3.6).toFixed(1)+' km/h';
 }
-const map=$('minimap').getContext('2d');function drawMap(){const view=displayMatch;map.clearRect(0,0,240,150);map.strokeStyle='#becdb366';map.lineWidth=1;map.strokeRect(10,8,220,134);map.beginPath();map.moveTo(120,8);map.lineTo(120,142);map.stroke();map.beginPath();map.arc(120,75,18,0,Math.PI*2);map.stroke();map.strokeRect(10,40,34,70);map.strokeRect(196,40,34,70);for(const p of view.players){if(p.sentOff)continue;map.fillStyle=p.team===0?'#a6bfff':'#efe088';map.beginPath();map.arc(120+p.x*2.07,75+p.z*1.95,3.1,0,Math.PI*2);map.fill()}map.fillStyle='#fff';map.beginPath();map.arc(120+view.ball.x*2.07,75+view.ball.z*1.95,2.5,0,Math.PI*2);map.fill()}
+function drawMap(){const view=displayMatch,map=sharpContext($('minimap'),240,150);map.clearRect(0,0,240,150);map.strokeStyle='#becdb366';map.lineWidth=1;map.strokeRect(10,8,220,134);map.beginPath();map.moveTo(120,8);map.lineTo(120,142);map.stroke();map.beginPath();map.arc(120,75,18,0,Math.PI*2);map.stroke();map.strokeRect(10,40,34,70);map.strokeRect(196,40,34,70);for(const p of view.players){if(p.sentOff)continue;map.fillStyle=p.team===0?'#a6bfff':'#efe088';map.beginPath();map.arc(120+p.x*2.07,75+p.z*1.95,3.1,0,Math.PI*2);map.fill()}map.fillStyle='#fff';map.beginPath();map.arc(120+view.ball.x*2.07,75+view.ball.z*1.95,2.5,0,Math.PI*2);map.fill()}
 let last=performance.now(),statElapsed=0;
 function animate(now){
   const dt=Math.min((now-last)/1000,.08);last=now;
