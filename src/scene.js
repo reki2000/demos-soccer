@@ -16,6 +16,7 @@ import {formatClock} from './view-controls.js';
 import {updateHands} from './hands.js';
 import {fuseModel} from './fuse.js';
 import {FarPeople} from './far-people.js';
+import {lcg} from './seeded.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {createPlayer, posePlayer, disposePlayer} from './player.js';
 import {addMesh,setCameraMode,initView,placeHalo,frameCamera,fitShot,disposeObject,easeResolution} from './scene-kit.js';
@@ -45,8 +46,22 @@ export class StadiumScene{
  box(w,h,d,c,parent,x,y,z){return this.mesh(new THREE.BoxGeometry(w,h,d),typeof c==='number'?mat(c):c,parent,x,y,z)}
  makeField(){// The turf covers most of the picture: drawn before the ground beneath it.
   this.box(126,.8,90,0x596c59,this.world,0,-.65,0).renderOrder=2;this.box(124,.18,85,0x477e45,this.world,0,-.1,0).renderOrder=1;
-  const stripes=Array.from({length:20},(_,i)=>{const stripe=new THREE.BoxGeometry(5.25,.08,68).translate(-49.875+i*5.25,0,0),tone=new THREE.Color(i%2?0x568b4c:0x63994f);
-    stripe.setAttribute('color',new THREE.Float32BufferAttribute(Array.from({length:24},()=>tone.toArray()).flat(),3));return stripe});
+  // Keep sharp mowing boundaries, but vary the grass within each pass.
+  const random=lcg(10568), soil=new THREE.Color(0xb09a60);
+  const stripes=Array.from({length:20},(_,i)=>{
+    const stripe=new THREE.BoxGeometry(5.25,.08,68,10,1,128).translate(-49.875+i*5.25,0,0);
+    const pos=stripe.attributes.position, colors=[], tone=new THREE.Color(i%2?0x549249:0x639f4e);
+    for(let j=0;j<pos.count;j++){
+      const x=Math.abs(pos.getX(j)), z=pos.getZ(j);
+      const wear=Math.exp(-(((51.5-x)/2.2)**2+(z/4.6)**2))
+        +.48*Math.exp(-((41.5-x)**2+z*z))+.32*Math.exp(-(x*x+z*z)/4);
+      const cross=Math.floor((z+34)/5.25)%2;
+      const color=tone.clone().lerp(soil,wear*(.32+.48*random()));
+      colors.push(...color.multiplyScalar(.91+.1*random()+.08*cross).toArray());
+    }
+    stripe.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    return stripe;
+  });
   this.turf=this.mesh(mergeGeometries(stripes),new THREE.MeshLambertMaterial({vertexColors:true,map:this.textures.grass,emissive:new THREE.Color(.022,.018,.016)}),this.world,0,0,0);
   // Dry turf is matt; only the wet one shines and needs the dearer material.
   this.turf.userData={dry:this.turf.material,wet:new THREE.MeshStandardMaterial({vertexColors:true,map:this.textures.grass,bumpMap:this.textures.grass,bumpScale:.025,roughness:.48})};

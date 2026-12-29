@@ -78,6 +78,10 @@ function createSky() {
         color += glow * (pow(facing, 6.) * .22 + pow(facing, 900.) * 2.);
         float open = smoothstep(.02, .16, h);
         if (open > 0.) {
+        // High wind-stretched cloud layer behind the lower cumulus.
+        vec2 cirrus = d.xz / (h + .08) * vec2(1.4, 5.) - time * .0015;
+        float veil = smoothstep(.48, .83, cloud(cirrus));
+        color = mix(color, mix(low, glow, .35), veil * open * (.18 + .25 * cover));
         vec2 p = d.xz / (h + .16) * 1.5 + time * .004;
         float body = cloud(p), depth = smoothstep(1.02 - cover * .72, 1.18 - cover * .55, body);
         float shade = cloud(p + normalize(sun).xz * .12) - body;
@@ -176,6 +180,15 @@ export class StadiumEnvironment {
     const ground=mesh(this.group,new THREE.PlaneGeometry(1800,1800),material(rio?0x6f8a5c:0x707a70),0,-1.2,0);ground.rotation.x=-Math.PI/2;
     // Paved forecourt around the ground.
     const plaza=mesh(this.group,new THREE.CircleGeometry(128,64),material(0xa5a69c,{map:this.textures.concrete??null}),0,-1.05,0);plaza.rotation.x=-Math.PI/2;
+    // A perimeter road separates the pedestrian plaza from the tree belt.
+    const road = mesh(this.group, new THREE.RingGeometry(128, 140, 160), material(0x444c50), 0, -1.04, 0);
+    road.rotation.x = -Math.PI/2;
+    const markings = [];
+    for (const r of [128.3, 139.7]) markings.push(new THREE.RingGeometry(r, r+.18, 160));
+    for (let i=0; i<120; i++) markings.push(new THREE.RingGeometry(134,134.18,3,1,i*Math.PI/60,.026));
+    const paint = mesh(this.group, mergeGeometries(markings), material(0xe5e2ce), 0, -1.01, 0);
+    paint.rotation.x = -Math.PI/2;
+    markings.forEach(g=>g.dispose());
     this.makeCity(CITY[id]??CITY.tokyo,id,random);
     if(id==='tokyo')this.makeTower(-190,-230);
     if(rio) {
@@ -240,7 +253,7 @@ export class StadiumEnvironment {
   makeTrees(palms,random) {
     const spots=[];
     for(let i=0;i<260;i++){
-      const a=random()*Math.PI*2,r=i<150?118+random()*22:145+random()*120;
+      const a=random()*Math.PI*2,r=i<150?114+random()*11:145+random()*120;
       if(palms&&Math.cos(a)*r>150)continue;
       spots.push([Math.cos(a)*r,Math.sin(a)*r,.75+random()*.7,random()*6]);
     }

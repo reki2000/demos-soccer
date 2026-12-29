@@ -50,6 +50,10 @@ export function createStandShell(textures = {}, colors = {}) {
   add(sweep(ring, [[BACK, 9.7, BACK, 12.3]], metres), glass);
   add(sweep(ring, facade(BACK + 2.4, CROWN, false), [1 / 60, 1 / 12]), cladding);
   add(sweep(ring, facade(BACK + 2.4, CROWN, true), metres), glass);
+  // Club colours wrap around the suite level, with a recessed shadow line.
+  const band = new THREE.MeshLambertMaterial({ color: colors.seat ?? 0x285786, side: THREE.DoubleSide });
+  add(sweep(ring, [[BACK-.18, 12.55, BACK-.18, 14.1], [BACK-.18, 14.1, BACK, 14.1]]), band);
+  add(sweep(ring, [[BACK-.2, 12.3, BACK-.2, 12.55], [BACK-.2, 14.15, BACK-.2, 14.26]]), steel);
   // Mullions between the boxes and the dark mouths of the stairways.
   const posts = [], mouths = [];
   let next = 0;
@@ -62,7 +66,7 @@ export function createStandShell(textures = {}, colors = {}) {
     }
   }
   for (const side of [-1, 1]) {
-    for (let i = -3; i < 3; i++) mouths.push([(i + .5) * 14.571 + 7.285, side * (BOWL.hz + 5.6), 0]);
+    for (let i = -3; i < 3; i++) mouths.push([(i + .5) * (BOWL.hx - BOWL.r) * 2 / 7, side * (BOWL.hz + 5.6), 0]);
     for (let i = -1; i <= 1; i++) mouths.push([side * (BOWL.hx + 5.6), i * 16.5, 1]);
   }
   const place = (geometry, material, list, set) => {
@@ -74,6 +78,25 @@ export function createStandShell(textures = {}, colors = {}) {
   place(new THREE.BoxGeometry(.14, 2.6, .2), steel, posts, (o, [x, y, z, a]) => { o.position.set(x, y, z); o.rotation.y = a; });
   place(new THREE.BoxGeometry(2.3, 2.1, 1.6), new THREE.MeshLambertMaterial({ color: 0x20262a }), mouths,
     (o, [x, z, turned]) => { o.position.set(x, 4.9, z); o.rotation.y = turned * Math.PI / 2; });
+
+  // Frame each entrance and carry the handrails down the stairs.
+  const rails = [];
+  for (const [x,z,turned] of mouths) {
+    const side = Math.sign(turned ? x : z);
+    const frame = (offset, y, depth, width, height, length, slope = 0) => {
+      const part = new THREE.BoxGeometry(width, height, length).rotateX(-side * slope);
+      if (turned) part.rotateY(Math.PI / 2).translate(x + side * depth, y, z + offset);
+      else part.translate(x + offset, y, z + side * depth);
+      rails.push(part);
+    };
+    frame(0, 6.03, -.85, 2.65, .24, .38);
+    for (const edge of [-1, 1]) {
+      frame(edge * 1.22, 4.9, -.85, .16, 2.1, .38);
+      frame(edge * .61, 3.45, -3.1, .07, .08, Math.hypot(4.4, 2.69), Math.atan(LOWER.rise / LOWER.depth));
+      for (const d of [-2, 0, 2]) frame(edge * .61, 2.94 + d * LOWER.rise / LOWER.depth, d - 3.1, .06, 1.06, .06);
+    }
+  }
+  for (const part of rails) add(part, steel);
 
   const upper = tierProfile(UPPER), high = UPPER.base + (UPPER.rows - 1) * UPPER.rise;
   for (const side of [-1, 1]) {
