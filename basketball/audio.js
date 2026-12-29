@@ -27,6 +27,7 @@ export class ArenaAudio {
     this.speed=1;
     this.speechRate=1.43;
     this.voicePreference='default';
+    this.splitVoices=false;
     this.onStatus=()=>{};
     this.motionClock=0;
     this.lastBouncePhase=null;
@@ -173,7 +174,7 @@ export class ArenaAudio {
       speech.volume=1;
       const voices=synth?.getVoices?.()??[];
       const japanese=voices.filter(voice=>voice.lang?.toLowerCase().startsWith('ja'));
-      const maleName=/male|keita|takumi|ichiro|otoya|kenji|masaru|hiroshi|daichi|naoki/i;
+      const maleName=/\bmale\b|keita|takumi|ichiro|otoya|kenji|masaru|hiroshi|daichi|naoki/i;
       const males=japanese.filter(voice=>maleName.test(voice.name||''));
       let chosen=null;
       if(this.voicePreference==='male') {
@@ -182,12 +183,19 @@ export class ArenaAudio {
       } else {
         chosen=role==='analysis'?(japanese[1]??japanese[0]):japanese[0];
       }
+      if(this.splitVoices && role==='analysis'){
+        const primary=males[0]??japanese[0];
+        // Some platforms list the same speaker in more than one locale.
+        chosen=[...males,...japanese].find(v=>v.name!==primary?.name)??primary;
+        speech.rate=this.speechRate*.72;
+      }
       if(chosen)speech.voice=chosen;
       // Voice gender is platform-defined. Where no male Japanese voice is
       // installed, use an available Japanese voice rather than going silent.
       speech.pitch=this.voicePreference==='male'
         ?(role==='analysis'?.74:.88)
         :(role==='analysis'?.92:1);
+      if(this.splitVoices)speech.pitch=role==='analysis'?.76:1.08;
       if(role==='play'){
         if(['goal','goalLead','equalizer','score','dunk','dunkScore'].includes(moment)){
           speech.pitch+=.15;

@@ -1,3 +1,4 @@
+import {createPortrait} from './portrait.js';
 import {setupViewControls,bindChoice,bindToggle,bindPlayback,bindFullscreen,bindAudioButtons,bindTeamSelects,setPlayButton,sharpContext,formatClock} from './view-controls.js';
 import {Highlights} from './highlights.js';
 import {Commentary} from './commentary.js';
@@ -10,6 +11,7 @@ const $=id=>document.getElementById(id);
 const teams=[countries[0],countries[1]];let activeTeam=0,playing=true,speed=1,toastTimer;
 const arenaAudio=new ArenaAudio();
 arenaAudio.speechRate=2.14; // 1.5x the previous 1.43 Japanese play-by-play rate.
+arenaAudio.splitVoices=true;
 arenaAudio.voicePreference='male'; // Prefer installed Japanese male voices.
 function toast(title,subtitle){
   const el=$('event-toast');
@@ -37,17 +39,23 @@ function showBadge(text,skippable=false){const el=$('replay-badge');el.hidden=!t
 $('replay-badge').addEventListener('click',()=>highlights.skipInstant());
 
 const commentary=new Commentary(caption=>{
-  $('commentary-text').textContent=caption?.text??'';
-  $('commentary-time').textContent=caption?.clock??'';
-  // Two-person booth: play-by-play (実況) and analyst (解説) are labelled
-  // separately and spoken by two different male voices.
-  const label=document.querySelector('.commentary-label');
-  const analyst=caption?.role==='analysis';
-  if(label?.firstChild)label.firstChild.textContent=analyst?'解説・大沢 ':'実況・桜井 ';
-  $('commentary').classList.toggle('speaking',!!caption);
-  $('commentary').classList.toggle('analyst',analyst);
-  // The voice reads exactly what the subtitle shows; the next turn waits for it.
-  return !!caption&&playing&&arenaAudio.speak(caption.text,true,caption.role,caption.category);
+  if(!caption)return false;
+  const log=$('commentary'), line=document.createElement('p');
+  const analyst=caption.role==='analysis';
+  line.className=analyst?'analyst':'play';
+  const label=document.createElement('span');
+  label.textContent=caption.clock+' '+(analyst?'解説・大沢':'実況・桜井');
+  line.append(label,document.createTextNode(caption.text));
+  log.append(line);
+  const limit=matchMedia('(max-width: 600px), (max-height: 480px)').matches?3:4;
+  while(log.childElementCount>limit)log.firstElementChild.remove();
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const shift=line.offsetHeight;
+    for(const row of log.children)row.animate(
+      [{transform:'translateY('+shift+'px)'},{transform:'translateY(0)'}],
+      {duration:250,easing:'ease-out'});
+  }
+  return playing&&arenaAudio.speak(caption.text,true,caption.role,caption.category);
 },Math.random,()=>!!arenaAudio.speech);
 new ResizeObserver(entries=>{const height=entries[0].contentRect.height;$('viewport').style.setProperty('--caption-offset',Math.ceil(height+40)+'px')}).observe($('commentary'));
 const match=new Match((title,subtitle)=>{toast(title,subtitle);commentary.event(title,match,teams);highlights.event(title,match)});assignProfiles(match,teams);let displayMatch=match;let scene;
@@ -55,8 +63,8 @@ try{scene=new StadiumScene($('viewport'),match,teams);mountGpuPicker(scene);$('l
 bindTeamSelects(countries,teams,c=>`${c.name} / ${c.code}`,()=>{refreshTeams();restart()});
 function refreshTeams(){assignProfiles(match,teams);for(let i=0;i<2;i++){const side=i===0?'home':'away',c=teams[i];$(side+'-flag').textContent=c.flag;$(side+'-select-flag').textContent=c.flag;$(side+'-code').textContent=c.code;$('stat-'+side).textContent=c.english;document.querySelector('.'+side+'-color').style.background='#'+c.shirt.toString(16).padStart(6,'0')}scene?.makePlayers()}
 function setPlaying(value){playing=value;arenaAudio.setPlaying(value);setPlayButton(value);$('live-label').textContent=highlights.active?(value?'HIGHLIGHTS':'REPLAY PAUSED'):match.ended?'FULL TIME':value?'LIVE MATCH':'PAUSED'}
-function restart(){arenaAudio.stopSpeech();highlights.reset();$('replay-badge').hidden=true;match.reset();displayMatch=match;assignProfiles(match,teams);setPlaying(true);commentary.reset(match,teams);toast('KICK OFF',`${teams[0].name} vs ${teams[1].name}`);updateStats()}
-bindToggle('commentary-toggle',on=>{commentary.setEnabled(on);$('commentary').hidden=!on;$('viewport').classList.toggle('captions-on',on)});
+function restart(){$("commentary").replaceChildren();arenaAudio.stopSpeech();highlights.reset();$('replay-badge').hidden=true;match.reset();displayMatch=match;assignProfiles(match,teams);setPlaying(true);commentary.reset(match,teams);toast('KICK OFF',`${teams[0].name} vs ${teams[1].name}`);updateStats()}
+bindToggle('commentary-toggle',on=>{$('commentary').replaceChildren();commentary.setEnabled(on);$('commentary').hidden=!on;$('viewport').classList.toggle('captions-on',on)});
 bindToggle('player-overlays');
 bindPlayback(()=>{if(match.ended&&!highlights.active)restart();else setPlaying(!playing)},restart);
 const venues={tokyo:['TOKYO NATIONAL','TOKYO, JAPAN','68,000 SEATS · DAYLIGHT','☀'],london:['LONDON PARK','LONDON, ENGLAND','90,000 SEATS · OVERCAST','☁'],rio:['RIO ARENA','RIO DE JANEIRO, BRAZIL','78,000 SEATS · SUNSHINE','☀']};
@@ -80,6 +88,10 @@ setupViewControls({
 bindFullscreen();
 bindAudioButtons(arenaAudio,()=>playing);
 function updateStats(){updatePlayerCard();const t=match.time;$('match-time').textContent=formatClock(Math.floor(t));$('period').textContent=match.ended?'FT':match.restart?.type==='halftime'?'HT':match.half===1?'1ST':'2ND';for(let i=0;i<2;i++){const side=i===0?'home':'away';$(side+'-score').textContent=match.score[i];$(side+'-shots').textContent=match.shots[i];$(side+'-passes').textContent=match.passes[i];$(side+'-corners').textContent=match.corners[i];$(side+'-offsides').textContent=match.offsides[i];const {yellow,red}=match.cards[i];$(side+'-cards').textContent=red?`${yellow}+${red}`:yellow;$(side+'-cards').title=`警告 ${yellow} · 退場 ${red}`;const reds=$(side+'-reds');if(reds.childElementCount!==red)reds.replaceChildren(...Array.from({length:red},()=>document.createElement('b')))}const possession=Math.round(match.possession[0]/(match.possession[0]+match.possession[1])*100);$('home-possession').innerHTML=possession+'<span>%</span>';$('away-possession').innerHTML=(100-possession)+'<span>%</span>';$('possession-fill').style.width=possession+'%'}
+new ResizeObserver(([entry])=>{
+  $('viewport').style.setProperty('--profile-height',entry.target.offsetHeight+'px');
+}).observe($('player-card'));
+const showPortrait=createPortrait($('player-face'));
 function updatePlayerCard(){
   const view=displayMatch;const player=view.celebration?view.players[view.celebration.scorer]:view.owner??(view.flight?view.players[view.flight.passer]:null);
   const card=$('player-card');
@@ -89,7 +101,12 @@ function updatePlayerCard(){
   $('player-status').textContent=match.celebration?'GOAL SCORER':match.flight?'LAST TOUCH':'ON THE BALL';
   $('viewport').classList.toggle('goal-view',match.celebration?.phase==='celebrate');
   $('player-name').textContent=profile.displayName ?? profile.name;
-  $('player-role').textContent=`${teams[player.team].flag} ${teams[player.team].code} · ${playerPosition(player.slot,match.settings[player.team].formation)} · ${profile.age}歳`;
+  const position=playerPosition(player.slot,match.settings[player.team].formation);
+  $('player-role').textContent=`${teams[player.team].flag} ${teams[player.team].code} · ${position} · ${profile.age}歳`;
+  showPortrait(scene?.models.find(model=>model.profile.name===profile.name));
+  $('player-bio').textContent=profile.origin+'出身 · '+profile.weight+' kg';
+  $('player-career').textContent=profile.career;
+  $('player-story').textContent=profile.story;
   $('player-shirt').textContent=profile.number;
   $('player-shirt').style.background='#'+(player.slot===0?0xef8050:teams[player.team].shirt).toString(16).padStart(6,'0');
   $('player-height').textContent=profile.height+' cm';
@@ -97,7 +114,7 @@ function updatePlayerCard(){
   $('player-speed').textContent=((player.speed||0)*3.6).toFixed(1)+' km/h';
 }
 function drawMap(){const view=displayMatch,map=sharpContext($('minimap'),240,150);map.clearRect(0,0,240,150);map.strokeStyle='#becdb366';map.lineWidth=1;map.strokeRect(10,8,220,134);map.beginPath();map.moveTo(120,8);map.lineTo(120,142);map.stroke();map.beginPath();map.arc(120,75,18,0,Math.PI*2);map.stroke();map.strokeRect(10,40,34,70);map.strokeRect(196,40,34,70);for(const p of view.players){if(p.sentOff)continue;map.fillStyle=p.team===0?'#a6bfff':'#efe088';map.beginPath();map.arc(120+p.x*2.07,75+p.z*1.95,3.1,0,Math.PI*2);map.fill()}map.fillStyle='#fff';map.beginPath();map.arc(120+view.ball.x*2.07,75+view.ball.z*1.95,2.5,0,Math.PI*2);map.fill()}
-let last=performance.now(),statElapsed=0;
+let last=performance.now(),statElapsed=.15;
 function animate(now){
   const dt=Math.min((now-last)/1000,.08);last=now;
   // While a goal is shown again the players may walk back, but nothing else happens.

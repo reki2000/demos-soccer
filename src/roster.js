@@ -1,3 +1,4 @@
+import { biography } from './biography.js';
 import { faceFor, COUNTRY_FACE_POOLS, HAIRSTYLES } from './face.js';
 import { lcg, fnv1a } from './seeded.js';
 
@@ -56,6 +57,7 @@ export function getPlayerProfile(country, slot) {
   profile.face = faceFor(COUNTRY_FACE_POOLS[country] ?? COUNTRY_FACE_POOLS.japan, fnv1a(`${key}:face`));
   profile.skin = profile.face.skin;
   profile.hairColor = profile.face.hair;
+  Object.assign(profile, biography(country, slot, profile.age));
   cache.set(key, profile);
   return profile;
 }
